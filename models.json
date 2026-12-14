@@ -1,0 +1,9 @@
+[
+  { "name": "Random mover", "provider": "random" },
+  { "name": "GPT-OSS 120B", "provider": "groq", "model": "openai/gpt-oss-120b", "params": { "reasoning_effort": "low", "max_completion_tokens": 2000 } },
+  { "name": "GPT-OSS 20B", "provider": "groq", "model": "openai/gpt-oss-20b", "params": { "reasoning_effort": "low", "max_completion_tokens": 2000 } },
+  { "name": "Qwen 3.8 27B", "provider": "groq", "model": "qwen/qwen3.8-27b", "params": { "max_completion_tokens": 4000 } },
+  { "name": "GLM 5.3", "provider": "openrouter", "model": "z-ai/glm-5.3:free", "params": { "reasoning": { "effort": "low" }, "max_tokens": 4000 } },
+  { "name": "Nemotron 3 Ultra", "provider": "openrouter", "model": "nvidia/nemotron-3-ultra-550b-a55b:free", "params": { "reasoning": { "effort": "low" }, "max_tokens": 4000 } },
+  { "name": "Gemma 4 31B", "provider": "openrouter", "model": "google/gemma-4-31b-it:free", "params": { "reasoning": { "effort": "low" }, "max_tokens": 4000 } }
+]

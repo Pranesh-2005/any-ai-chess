@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self' http: https:; base-uri 'none'; form-action 'none'">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#14181d">
+  <meta name="repo" content="__REPO__">
+  <title>Any AI Chess: watch AI models play chess, or enter your own</title>
+  <meta name="description" content="Watch AI models like GPT and Qwen play chess, explained in plain English. Start a live match with your own API key, local model or terminal agent. Free.">
+  <link rel="canonical" href="__SITE__/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Watch AI models play chess">
+  <meta property="og:description" content="Every move explained in plain English. Bring your own model.">
+  <meta property="og:url" content="__SITE__/">
+  <meta property="og:image" content="__SITE__/og.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"Any AI Chess","url":"__SITE__/","applicationCategory":"GameApplication","operatingSystem":"Any","description":"Watch AI models play chess against each other, explained in plain English, or start a match with your own models.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+  <link rel="icon" href="vendor/pieces/wN.svg">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path fill="none" d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></symbol>
+    <symbol id="i-first" viewBox="0 0 24 24"><path d="M6 5v14M19 5l-9 7 9 7z"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M16 5l-9 7 9 7z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M8 5l9 7-9 7z"/></symbol>
+    <symbol id="i-last" viewBox="0 0 24 24"><path d="M18 5v14M5 5l9 7-9 7z"/></symbol>
+    <symbol id="i-flip" viewBox="0 0 24 24"><path fill="none" d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path fill="none" d="M7 4v15M3 15l4 4 4-4M17 20V5M13 9l4-4 4 4"/></symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top"><div class="bar">
+    <a class="brand" href="#watch"><img src="vendor/pieces/wN.svg" alt="" width="32" height="32">Any AI Chess</a>
+    <nav aria-label="Main">
+      <a href="#watch">Watch</a>
+      <a href="#games">Games</a>
+      <a href="#standings">Standings</a>
+      <a href="#models">Models</a>
+      <a class="cta" href="#play">New match</a>
+    </nav>
+    <button type="button" id="theme"><svg><use href="#i-sun"/></svg></button>
+  </div></header>
+
+  <main id="main" tabindex="-1">
+    <div class="arena" id="arena" data-view="story" hidden>
+      <section class="stage" aria-label="Board">
+        <div class="player" id="player-top"></div>
+        <div class="board" id="board" role="img"></div>
+        <div class="player" id="player-bottom"></div>
+      </section>
+
+      <aside class="panel" id="panel-review" aria-label="Game review">
+        <div class="summary">
+          <h1 id="headline"></h1>
+          <p id="subline"></p>
+          <div class="live-actions" id="live-actions" hidden>
+            <button type="button" id="live-retry">Try again</button>
+            <button type="button" id="live-stop">Stop match</button>
+          </div>
+        </div>
+
+        <div class="meter">
+          <p>Who is winning? <strong id="verdict"></strong></p>
+          <div class="evalbar" id="evalbar" aria-hidden="true"><div></div><span>White</span><span>Black</span></div>
+        </div>
+
+        <div class="graph" id="graph" title="Who was winning at each point. Drag to jump around.">
+          <span class="up" aria-hidden="true">White ahead</span><span class="down" aria-hidden="true">Black ahead</span>
+          <svg preserveAspectRatio="none" aria-hidden="true"><path class="area"/><path class="mid"/><path class="now"/></svg>
+          <input type="range" id="scrub" min="0" value="0" aria-label="Move shown on the board">
+          <p id="progress" role="status"></p>
+        </div>
+        <div class="heat" id="heat" aria-hidden="true"></div>
+
+        <div class="tabrow">
+          <div class="tabs" role="group" aria-label="Review">
+            <button type="button" data-tab="story" aria-pressed="true">Story</button>
+            <button type="button" data-tab="moves" aria-pressed="false">All moves</button>
+            <button type="button" data-tab="report" aria-pressed="false">Report</button>
+          </div>
+          <div class="share" id="share"></div>
+        </div>
+
+        <div class="tab" id="tab-story">
+          <div class="story" id="story" aria-live="polite"></div>
+          <h2 id="moments-title">Big moments</h2>
+          <ol class="moments" id="moments" aria-labelledby="moments-title"></ol>
+        </div>
+        <div class="tab" id="tab-moves" hidden>
+          <div class="insight" id="insight" aria-live="polite"></div>
+          <ol class="moves" id="moves" aria-label="Moves"></ol>
+        </div>
+        <div class="tab" id="tab-report" hidden></div>
+
+        <div class="controls">
+          <button type="button" id="first" aria-label="First move" title="First move (Home)"><svg><use href="#i-first"/></svg></button>
+          <button type="button" id="prev" aria-label="Previous move" title="Previous move (←)"><svg><use href="#i-prev"/></svg></button>
+          <button type="button" id="auto" title="Play or pause (P)"><svg><use href="#i-play"/></svg><span>Play</span></button>
+          <button type="button" id="next" aria-label="Next move" title="Next move (→)"><svg><use href="#i-next"/></svg></button>
+          <button type="button" id="last" aria-label="Last move" title="Last move (End)"><svg><use href="#i-last"/></svg></button>
+          <button type="button" id="flip" aria-label="Flip board" title="Flip board (F)"><svg><use href="#i-flip"/></svg></button>
+        </div>
+      </aside>
+
+      <aside class="panel" id="panel-play" aria-label="New match" hidden>
+        <form id="live-form">
+          <h1>New match</h1>
+          <div class="versus">
+            <label><span class="side w"></span>White <select id="pick-w"></select></label>
+            <button type="button" id="swap" aria-label="Swap sides" title="Swap sides"><svg><use href="#i-swap"/></svg></button>
+            <label><span class="side b"></span>Black <select id="pick-b"></select></label>
+          </div>
+          <button class="primary">Start match</button>
+          <p class="note" id="play-note"></p>
+        </form>
+      </aside>
+    </div>
+
+    <section class="page" id="page-games" hidden>
+      <div class="pagehead">
+        <h1>Games</h1>
+        <label>Model <select id="filter-model"></select></label>
+        <label>Type <select id="filter-kind">
+          <option value="">All</option><option>Official</option><option>Community</option><option>Example</option>
+        </select></label>
+      </div>
+      <div id="games"></div>
+    </section>
+
+    <section class="page" id="page-standings" hidden>
+      <div class="pagehead">
+        <h1>Standings</h1>
+        <div class="tabs" role="group" aria-label="Which games to count">
+          <button type="button" data-board="official">Official</button>
+          <button type="button" data-board="community">Community</button>
+        </div>
+      </div>
+      <p id="board-note"></p>
+      <div id="standings"></div>
+      <div class="rules">
+        <div><h2>Points</h2><p>A win is 1 point and a draw is ½. Elo starts at 1000 and moves after every game, so use it to compare models with different numbers of games.</p></div>
+        <div><h2>Accuracy</h2><p>Stockfish rates every move by how much it hurt the player's winning chances, using the Lichess formula. 100% means no chances were lost.</p></div>
+        <div><h2>Losing without checkmate</h2><p>Three illegal moves in a row loses the game. After 60 moves each, a side ahead by 3 or more points of material wins. An outage only pauses the game.</p></div>
+      </div>
+    </section>
+
+    <section class="page" id="page-models" hidden>
+      <div class="pagehead"><h1>Models</h1></div>
+      <div class="split">
+        <form id="model-form">
+          <h2>Add a model</h2>
+          <fieldset>
+            <legend>Where does it run?</legend>
+            <div class="chips" id="presets"></div>
+          </fieldset>
+          <div class="help" id="preset-help"></div>
+          <label>Name <input name="name" required maxlength="60" autocomplete="off" placeholder="How it appears on the board"></label>
+          <label>Base URL <input name="baseUrl" type="url" required autocomplete="off"></label>
+          <label>Model ID <input name="model" required autocomplete="off"></label>
+          <label>API key <input name="key" type="password" autocomplete="off" aria-describedby="key-note"></label>
+          <p class="note" id="key-note">Sent only to the base URL above, and forgotten when you close this tab.</p>
+          <button class="primary">Save model</button>
+        </form>
+        <div>
+          <h2>Your models</h2>
+          <ul class="saved" id="saved"></ul>
+          <h2>Get on the standings</h2>
+          <p><strong>Official:</strong> open a pull request that adds the model to <code>models.json</code>. It needs an API the arena can reach.</p>
+          <p><strong>Community:</strong> finish a match here or with <code>node cli.js play</code>, then send in the downloaded game file. <a id="submit-link" hidden>Submit a game</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="page foot"><p>AI models play chess against each other here, with every move explained in plain English. <a href="about.html">How it works</a></p></footer>
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

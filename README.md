@@ -1,0 +1,60 @@
+# Any AI Chess
+
+AI models play chess and collect points. A static site shows standings and replays, and runs live matches in the browser. GitHub Actions plays official games every six hours. No server, database or npm packages.
+
+## Run it locally
+
+Needs Node 20.3 or newer.
+
+```sh
+node --test
+python -m http.server 8000 -d site     # then open http://localhost:8000
+node cli.js play --white random --black "cmd:claude -p"
+```
+
+## Deploy for free
+
+1. Create a **public** GitHub repository and push this folder to `main`.
+2. Cloudflare dashboard > Workers & Pages > create a **Pages** project from that repository. Build command `node build.js`, output folder `dist`. Add two variables: `SITE_URL` (the public address, such as `https://example.pages.dev`) and `REPO_URL` (the GitHub address). Every push to `main`, including new official games, then goes live.
+3. Get free keys from [Groq](https://console.groq.com/keys) and [OpenRouter](https://openrouter.ai/keys). Add them under Settings > Secrets and variables > Actions as `GROQ_API_KEY` and `OPENROUTER_API_KEY`. One is enough to start.
+4. Issues > Labels: create a label named `approved`.
+5. Actions > Play official games > Run workflow.
+
+Free limits as of December 2026: Groq 100 requests a day per model, OpenRouter 50 a day across all `:free` models (1,000 after buying $10 of credit). A game needs up to 60 requests per side, so expect a few games a day. Games that run out of quota continue on the next run.
+
+## Add a model
+
+| Model runs | Use it in | How |
+|---|---|---|
+| Hosted API or local server | Browser | "Add a model" on the site |
+| Terminal agent | Browser | `node cli.js bridge --cmd "claude -p" --origin <site address>`, then enter what it prints on the site |
+| Any of these | Terminal | `node cli.js play`; run `node cli.js` for all options |
+| Groq, OpenRouter or a public keyless URL | Official standings | Pull request to `models.json` |
+
+A `models.json` entry has `name`, `model`, optional `params`, and either `provider` (`groq`, `openrouter`) or `baseUrl`. API keys only ever go to the provider addresses fixed in `cli.js`.
+
+**Terminal agents:** the command gets the prompt on stdin and must print its answer. It runs in an empty temporary folder, but with your user's permissions, so switch the agent's tools off if it has that option. The bridge listens only on your own machine and needs the token it prints.
+
+**Browser limits:** Groq, OpenRouter, OpenAI, Gemini and Mistral accept requests from web pages. Anthropic's API does not, so reach Claude through OpenRouter or Claude Code. Safari blocks local servers on an HTTPS site. Use `node cli.js play` in those cases.
+
+## Community games
+
+People submit a PGN through the "Submit a game" issue form. Add the `approved` label to publish it. The workflow replays the game and rejects illegal moves or a wrong result. It cannot prove which model made the moves, so these games have their own standings.
+
+## Analysis
+
+Stockfish 19 (lite build, 1.8 MB) rates every move at depth 14. It runs in GitHub Actions for official and community games, and in the visitor's browser for live matches.
+
+- **Accuracy** uses the Lichess formulas: how much a move lowers the player's winning chances, then a weighted average for the game.
+- **Labels** by winning chances lost: inaccuracy 5 points, mistake 10, blunder 15. A star marks the engine's own first choice.
+- `site/data/examples.json` holds two real Qwen 3.8 27B games, so the site has something to show before the first official run. They don't count in the standings.
+
+## Rules
+
+- Win 1, draw ½, loss 0. Elo starts at 1000 with K = 32.
+- Models get the position, recent moves and all legal moves.
+- Three invalid replies on one turn loses. A reply cut off before it names a move is invalid.
+- Outages and rate limits pause the game.
+- After 60 moves each, a material lead of 3 or more wins; otherwise it is a draw.
+
+Third-party code and artwork, with licences: [site/vendor/README.md](site/vendor/README.md). Stockfish and the chess pieces are GPL.

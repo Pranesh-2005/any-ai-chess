@@ -1,0 +1,42 @@
+name: Play official games
+
+on:
+  schedule:
+    - cron: '23 */6 * * *' # off the hour: GitHub delays jobs at :00
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Stop after this many minutes
+        default: '50'
+
+concurrency: arena
+
+permissions:
+  contents: write
+
+jobs:
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test
+      - name: Play
+        id: play
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MINUTES: ${{ inputs.minutes || '50' }}
+        run: node cli.js run --minutes "$MINUTES"
+      - name: Save results
+        if: always() && steps.play.outcome != 'skipped'
+        run: |
+          git add site/data/games.json data/active.json
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore(data): record official games'
+          git pull --rebase && git push

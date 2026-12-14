@@ -1,0 +1,7 @@
+{
+  "name": "any-ai-chess",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.3" },
+  "scripts": { "test": "node --test" }
+}

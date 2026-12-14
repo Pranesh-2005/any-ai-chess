@@ -1,0 +1,17 @@
+name: Submit a game
+description: Add a finished game to the community standings
+title: "Game: "
+body:
+  - type: textarea
+    id: pgn
+    attributes:
+      label: PGN
+      description: From "Download PGN" on the site, or the games folder after `node cli.js play`. Use each model's real name for White and Black.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: How were the models run?
+      placeholder: Llama 3 on Ollama vs Claude Code in the terminal
