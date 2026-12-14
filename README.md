@@ -47,7 +47,7 @@ Stockfish 19 (lite build, 1.8 MB) rates every move at depth 14. It runs in GitHu
 
 - **Accuracy** uses the Lichess formulas: how much a move lowers the player's winning chances, then a weighted average for the game.
 - **Labels** by winning chances lost: inaccuracy 5 points, mistake 10, blunder 15. A star marks the engine's own first choice.
-- `site/data/examples.json` holds two real Qwen 3.8 27B games, so the site has something to show before the first official run. They don't count in the standings.
+- `site/data/examples.json` holds three real games (Qwen 3.8 27B and GPT-6.1 Sol, each against itself), so the site has something to show before the first official run. They don't count in the standings.
 
 ## Rules
 
