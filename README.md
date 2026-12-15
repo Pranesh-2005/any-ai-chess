@@ -64,4 +64,4 @@ Stockfish 19 (lite build, 1.8 MB) rates every move at depth 14. It runs in GitHu
 - Outages and rate limits pause the game.
 - After 60 moves each, a material lead of 3 or more wins; otherwise it is a draw.
 
-Third-party code and artwork, with licences: [site/vendor/README.md](site/vendor/README.md). Stockfish and the chess pieces are GPL.
+Licensed under the [GNU GPL v3](LICENSE), because it bundles Stockfish and GPL chess pieces. Third-party code and artwork, with their licences: [site/vendor/README.md](site/vendor/README.md).
