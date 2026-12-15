@@ -25,6 +25,18 @@ node cli.js play --white random --black "cmd:claude -p"
 5. Issues > Labels: create a label named `approved`.
 6. Actions > Play official games > Run workflow.
 
+### Other hosts
+
+The site is static, so any host works. Vercel needs no token: import the repository and it rebuilds on every push, including new official games. `vercel.json` holds the settings, and the build picks up the site's address by itself (set `SITE_URL` for a custom domain). Steps 4 to 6 above are the same, and without Cloudflare `deploy.yml` skips itself.
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FPranesh-2005%2Fany-ai-chess)
+
+| Host | Free plan, December 2026 |
+|---|---|
+| Cloudflare Pages | Unlimited bandwidth |
+| Vercel Hobby | 100 GB a month; non-commercial only, so no ads or donation requests |
+| Netlify Free | Not recommended: 300 credits a month and 15 per deploy, so publishing games four times a day runs out in about three weeks |
+
 Free limits as of December 2026: Groq 100 requests a day per model, OpenRouter 50 a day across all `:free` models (1,000 after buying $10 of credit). A game needs up to 60 requests per side, so expect a few games a day. Games that run out of quota continue on the next run.
 
 ## Add a model

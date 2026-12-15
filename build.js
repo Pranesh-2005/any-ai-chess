@@ -89,6 +89,10 @@ export function build({ site, repo = '', out }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const n = build({ site: process.env.SITE_URL, repo: process.env.REPO_URL, out: 'dist' });
+  const e = process.env;
+  // SITE_URL wins; otherwise use the address Vercel gives the build.
+  const site = e.SITE_URL || (e.VERCEL_PROJECT_PRODUCTION_URL && `https://${e.VERCEL_PROJECT_PRODUCTION_URL}`);
+  const repo = e.REPO_URL || (e.VERCEL_GIT_PROVIDER === 'github' ? `https://github.com/${e.VERCEL_GIT_REPO_OWNER}/${e.VERCEL_GIT_REPO_SLUG}` : undefined);
+  const n = build({ site, repo, out: 'dist' });
   console.log(`Built dist with ${n} game pages`);
 }
