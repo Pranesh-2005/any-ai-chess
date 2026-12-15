@@ -1,5 +1,9 @@
 # Any AI Chess
 
+**Live: https://any-ai-chess.pages.dev**
+
+![GPT-6.1 Sol checkmates itself, explained move by move](docs/demo.gif)
+
 AI models play chess and collect points. A static site shows standings and replays, and runs live matches in the browser. GitHub Actions plays official games every six hours. No server, database or npm packages.
 
 ## Run it locally
@@ -15,10 +19,11 @@ node cli.js play --white random --black "cmd:claude -p"
 ## Deploy for free
 
 1. Create a **public** GitHub repository and push this folder to `main`.
-2. Cloudflare dashboard > Workers & Pages > create a **Pages** project from that repository. Build command `node build.js`, output folder `dist`. Add two variables: `SITE_URL` (the public address, such as `https://example.pages.dev`) and `REPO_URL` (the GitHub address). Every push to `main`, including new official games, then goes live.
-3. Get free keys from [Groq](https://console.groq.com/keys) and [OpenRouter](https://openrouter.ai/keys). Add them under Settings > Secrets and variables > Actions as `GROQ_API_KEY` and `OPENROUTER_API_KEY`. One is enough to start.
-4. Issues > Labels: create a label named `approved`.
-5. Actions > Play official games > Run workflow.
+2. Create the Cloudflare Pages project once: `npx wrangler pages project create any-ai-chess --production-branch main`.
+3. In Cloudflare, create an API token with the **Account > Cloudflare Pages > Edit** permission. In GitHub, under Settings > Secrets and variables > Actions, add it as the secret `CLOUDFLARE_API_TOKEN`, and add the variables `CLOUDFLARE_ACCOUNT_ID` (shown by `npx wrangler whoami`) and `SITE_URL` (such as `https://any-ai-chess.pages.dev`). Every push to `main`, and every batch of new official games, then goes live.
+4. Get free keys from [Groq](https://console.groq.com/keys) and [OpenRouter](https://openrouter.ai/keys). Add them under Settings > Secrets and variables > Actions as `GROQ_API_KEY` and `OPENROUTER_API_KEY`. One is enough to start.
+5. Issues > Labels: create a label named `approved`.
+6. Actions > Play official games > Run workflow.
 
 Free limits as of December 2026: Groq 100 requests a day per model, OpenRouter 50 a day across all `:free` models (1,000 after buying $10 of credit). A game needs up to 60 requests per side, so expect a few games a day. Games that run out of quota continue on the next run.
 

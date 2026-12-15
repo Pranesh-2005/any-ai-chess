@@ -13,6 +13,7 @@ concurrency: arena
 
 permissions:
   contents: write
+  actions: write # start deploy.yml
 
 jobs:
   play:
@@ -33,6 +34,8 @@ jobs:
         run: node cli.js run --minutes "$MINUTES"
       - name: Save results
         if: always() && steps.play.outcome != 'skipped'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           git add site/data/games.json data/active.json
           git diff --cached --quiet && exit 0
@@ -40,3 +43,4 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git commit -m 'chore(data): record official games'
           git pull --rebase && git push
+          gh workflow run deploy.yml
