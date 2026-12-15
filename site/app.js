@@ -123,6 +123,7 @@ function go(to, animate = true) {
   view.ply = Math.max(0, Math.min(to, view.moves.length));
   drawBoard(animate && Math.abs(view.ply - from) === 1 ? view.ply - from : 0);
   drawPly();
+  drawYourTurn(); // the move form shows only on the live position
   scrollToMove();
 }
 
@@ -168,6 +169,10 @@ function drawBoard(direction = 0) {
     const el = h('div', { className: 'pc' });
     el.style.backgroundImage = `url(vendor/pieces/${p.color}${p.type.toUpperCase()}.svg)`;
     layers.push(bySquare[p.square] = place(el, p.square));
+  }
+  if (canMove() && yourTurn.selected) {
+    layers.push(place(h('div', { className: 'mark pick' }), yourTurn.selected));
+    for (const m of yourTurn.chess.moves({ square: yourTurn.selected, verbose: true })) layers.push(place(h('div', { className: 'dot' }), m.to));
   }
   // The move that should have been played instead: the same one the text names.
   if (FLAWED.has(label)) layers.push(arrow(game.best[ply - 1]));
@@ -227,7 +232,7 @@ function drawPlayers() {
     const lead = material(side) - material(foe);
     const thinking = isLive() && (view.moves.length % 2 === 0) === (side === 'w');
     const stat = thinking
-      ? h('span', { className: 'stat thinking', textContent: live.error ? 'Paused' : `Thinking ${Math.floor((Date.now() - live.since) / 1000)}s` })
+      ? h('span', { className: 'stat thinking', textContent: live.error ? 'Paused' : live.you[side] ? 'Your move' : `Thinking ${Math.floor((Date.now() - live.since) / 1000)}s` })
       : summary?.[side] ? h('span', { className: 'stat' }, h('small', { textContent: 'Accuracy ' }), percent(summary[side].accuracy)) : null;
     $(slot).replaceChildren(...[
       h('span', { className: `side ${side}` }),
@@ -388,9 +393,11 @@ function drawSummary() {
   } else if (running) {
     text = live.stopped ? 'This game has no result.'
       : live.error ? (live.error.startsWith('Could not reach') ? `${live.error}. If the server is running, it may be blocking web pages. See Models.` : live.error)
-        : game.strikes ? `${toMove} tried an illegal move (${game.strikes} of 3). Asking again.` : `Live, ${toMove} to move`;
+        : game.strikes ? `${toMove} tried an illegal move (${game.strikes} of 3). Asking again.` : running && live.you[game.moves.length % 2 ? 'b' : 'w'] ? 'Live, your move' : `Live, ${toMove} to move`;
   }
-  $('subline').textContent = text;
+  // What a live match has cost, for models with known prices.
+  const bills = running ? [['w', game.white], ['b', game.black]].flatMap(([s, name]) => { const x = spent(live.players[s]); return x === null ? [] : [`${name} ${money(x)}`]; }) : [];
+  $('subline').textContent = bills.length ? `${text}. Spent so far: ${bills.join(', ')}` : text;
   $('share').replaceChildren(...links);
   $('live-actions').hidden = !running || Boolean(game.result) || live.stopped;
   $('live-retry').hidden = !live?.error;
@@ -548,7 +555,27 @@ $('presets').append(...Object.keys(PRESETS).map((name) => {
 // Keys live in sessionStorage only: gone when the tab closes.
 const models = JSON.parse(localStorage.getItem('models') ?? '[]');
 const keyOf = (name) => `key:${name}`;
-const playerFor = (m) => httpPlayer({ ...m, key: sessionStorage.getItem(keyOf(m.name)) });
+const playerFor = (m) => Object.assign(httpPlayer({ ...m, key: sessionStorage.getItem(keyOf(m.name)) }), { price: m });
+const money = (x) => (x < 0.01 ? 'under $0.01' : `$${x.toFixed(2)}`);
+const priced = (m) => Number.isFinite(m?.inPrice) && Number.isFinite(m?.outPrice);
+/** Dollars spent so far, or null when the price is unknown. */
+function spent(player) {
+  const u = player?.used;
+  if (!u?.calls) return null;
+  if (u.cost) return u.cost;
+  return priced(player.price) ? (u.input * player.price.inPrice + u.output * player.price.outPrice) / 1e6 : null;
+}
+
+/** What one test move cost, scaled to a game: a model makes at most 60 moves. */
+function estimate(player) {
+  const u = player.used, one = spent(player);
+  if (!u.calls) return 'The server did not report token use, so the cost is unknown.';
+  const tokens = `This move used ${u.input} tokens in and ${u.output} out.`;
+  if (one === null) return `${tokens} Add its prices to see a cost estimate. On your own server, the cost is the time it runs.`;
+  // An opening move is the cheapest. Thinking models spent up to about 30 times more on hard positions in our
+  // tests, and providers don't always report thinking, so the upper end always shows.
+  return `${tokens} A full game: about ${money(one * 60)} if every move is like this one, up to ${money(one * 60 * 30)} if it thinks longer on hard positions.`;
+}
 
 async function testModel(m, output, button) {
   button.disabled = true;
@@ -556,10 +583,10 @@ async function testModel(m, output, button) {
   output.textContent = 'Asking for an opening move. A sleeping server can take a few minutes.';
   const started = Date.now(), chess = new Chess();
   try {
-    const reply = await playerFor(m).ask(buildPrompt(chess, null));
+    const player = playerFor(m), reply = await player.ask(buildPrompt(chess, null));
     const move = parseMove(reply, chess);
     output.className = move ? 'ok' : 'bad';
-    output.textContent = move ? `Works. It played ${chess.move(move).san} in ${seconds(Date.now() - started)}.`
+    output.textContent = move ? `Works. It played ${chess.move(move).san} in ${seconds(Date.now() - started)}. ${estimate(player)}`
       : `It answered, but not with a legal move: "${reply.trim().slice(0, 120) || 'empty reply'}"`;
   } catch (e) {
     output.className = 'bad';
@@ -572,7 +599,7 @@ function drawModels() {
   localStorage.setItem('models', JSON.stringify(models));
   for (const id of ['pick-w', 'pick-b']) {
     const was = $(id).value;
-    $(id).replaceChildren(h('option', { value: '', textContent: 'Random mover' }), ...models.map((m) => h('option', { value: m.name, textContent: m.name })));
+    $(id).replaceChildren(h('option', { value: YOU, textContent: 'You' }), h('option', { value: '', textContent: 'Random mover' }), ...models.map((m) => h('option', { value: m.name, textContent: m.name })));
     $(id).value = models.some((m) => m.name === was) ? was : '';
   }
   $('play-note').replaceChildren(models.length ? 'Runs in this tab and doesn\'t count in the standings. ' : 'Random mover plays any legal move. To see a real model play, ',
@@ -583,7 +610,7 @@ function drawModels() {
     test.onclick = () => testModel(m, output, test);
     const del = h('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove ${m.name}` });
     del.onclick = () => { models.splice(i, 1); sessionStorage.removeItem(keyOf(m.name)); drawModels(); };
-    return h('li', {}, h('span', {}, m.name, h('small', { textContent: `${m.model} at ${m.baseUrl}` })), test, del, output);
+    return h('li', {}, h('span', {}, m.name, h('small', { textContent: `${m.model} at ${m.baseUrl}${priced(m) ? `, $${m.inPrice} / $${m.outPrice} per million tokens` : ''}` })), test, del, output);
   }));
   if (!models.length) $('saved').append(h('li', { textContent: 'None yet. Models you add are kept in this browser.' }));
 }
@@ -594,7 +621,10 @@ $('model-form').onsubmit = (e) => {
   const name = cleanName(f.name);
   if (!name) return;
   const old = models.findIndex((m) => m.name === name);
-  models.splice(old < 0 ? models.length : old, old < 0 ? 0 : 1, { name, baseUrl: f.baseUrl.trim(), model: f.model.trim() });
+  models.splice(old < 0 ? models.length : old, old < 0 ? 0 : 1, {
+    name, baseUrl: f.baseUrl.trim(), model: f.model.trim(),
+    ...(f.inPrice !== '' && f.outPrice !== '' && { inPrice: Number(f.inPrice), outPrice: Number(f.outPrice) }),
+  });
   if (f.key) sessionStorage.setItem(keyOf(name), f.key.trim());
   else sessionStorage.removeItem(keyOf(name));
   drawModels();
@@ -610,9 +640,52 @@ $('model-form').onsubmit = (e) => {
 let live = null; // { game, players, abort, error, stopped, since }
 
 function pick(id) {
+  if ($(id).value === YOU) return { name: 'You', player: youPlayer(), you: true };
   const m = models.find((x) => x.name === $(id).value);
   return m ? { name: m.name, player: playerFor(m) } : { name: 'Random mover', player: randomPlayer() };
 }
+
+/* ---------- Playing yourself ---------- */
+
+const YOU = '\u0000you'; // a value no model name can have
+let yourTurn = null; // { chess, resolve, selected } while the game waits for you
+
+/** A player whose moves come from the board or the move list. */
+const youPlayer = () => ({
+  ask: (_prompt, { chess, signal }) => new Promise((resolve, reject) => {
+    yourTurn = { chess, resolve: (move) => { yourTurn = null; drawYourTurn(); resolve(move); }, selected: null };
+    signal?.addEventListener('abort', () => { yourTurn = null; drawYourTurn(); reject(signal.reason); });
+    go(view.moves.length, false); // back to the live position
+    drawYourTurn();
+  }),
+});
+const canMove = () => yourTurn && live?.game === view.game && view.ply === view.moves.length;
+
+function drawYourTurn() {
+  const form = $('your-move');
+  form.hidden = !canMove();
+  $('board').classList.toggle('yours', !form.hidden);
+  if (!form.hidden && !$('your-pick').options.length) {
+    const moves = yourTurn.chess.moves({ verbose: true }).map((m) => [tellMove(m).replace(/^(White|Black)(?:'s)? (?:moved )?/, '').replace(/^./, (c) => c.toUpperCase()), m.lan]);
+    $('your-pick').replaceChildren(...moves.sort().map(([text, lan]) => h('option', { value: lan, textContent: text })));
+  }
+  if (form.hidden) $('your-pick').replaceChildren();
+  drawBoard();
+}
+$('your-move').onsubmit = (e) => { e.preventDefault(); if (canMove()) yourTurn.resolve($('your-pick').value); };
+
+$('board').onclick = (e) => {
+  if (!canMove()) return;
+  const box = $('board').getBoundingClientRect();
+  let x = Math.floor(((e.clientX - box.left) / box.width) * 8), y = Math.floor(((e.clientY - box.top) / box.height) * 8);
+  if (view.flipped) [x, y] = [7 - x, 7 - y];
+  const square = 'abcdefgh'[x] + (8 - y), { chess } = yourTurn;
+  const move = yourTurn.selected && chess.moves({ square: yourTurn.selected, verbose: true }).find((m) => m.to === square);
+  // ponytail: pawns always become a queen; under-promotion is in the move list.
+  if (move) return yourTurn.resolve(move.lan.slice(0, 4) + (move.promotion ? 'q' : ''));
+  yourTurn.selected = chess.get(square)?.color === chess.turn() ? square : null;
+  drawBoard();
+};
 
 async function playLive(match) {
   const { game, players, abort } = match;
@@ -654,8 +727,9 @@ $('live-form').onsubmit = (e) => {
   const w = pick('pick-w'), b = pick('pick-b');
   live = {
     game: newGame(w.name, b.name === w.name ? `${b.name.slice(0, 56)} (2)` : b.name),
-    players: { w: w.player, b: b.player }, abort: new AbortController(), error: null, stopped: false, since: Date.now(),
+    players: { w: w.player, b: b.player }, you: { w: w.you, b: b.you }, abort: new AbortController(), error: null, stopped: false, since: Date.now(),
   };
+  view.flipped = Boolean(b.you && !w.you); // your pieces at the bottom
   playLive(live);
   if (location.hash === '#watch/live') route();
   else location.hash = '#watch/live';

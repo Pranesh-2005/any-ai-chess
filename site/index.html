@@ -66,6 +66,10 @@
             <button type="button" id="live-retry">Try again</button>
             <button type="button" id="live-stop">Stop match</button>
           </div>
+          <form class="your-move" id="your-move" hidden>
+            <label for="your-pick">Your move: click a piece, then a square. Or pick one here:</label>
+            <div><select id="your-pick"></select><button class="primary">Play move</button></div>
+          </form>
         </div>
 
         <div class="meter">
@@ -168,6 +172,12 @@
           <label>Model ID <input name="model" required autocomplete="off"></label>
           <label>API key <input name="key" type="password" autocomplete="off" aria-describedby="key-note"></label>
           <p class="note" id="key-note">Sent only to the base URL above, and forgotten when you close this tab.</p>
+          <fieldset class="prices">
+            <legend>Price per million tokens, in US dollars (optional)</legend>
+            <label>Input <input name="inPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="2.00"></label>
+            <label>Output <input name="outPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="10.00"></label>
+            <p class="note">From the provider's pricing page. With prices, Test estimates the cost of a game and live matches show what they've spent. Free models: enter 0.</p>
+          </fieldset>
           <button class="primary">Save model</button>
         </form>
         <div>

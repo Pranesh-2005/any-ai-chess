@@ -31,6 +31,8 @@ Free limits as of December 2026: Groq 100 requests a day per model, OpenRouter 5
 | Any of these | Terminal | `node cli.js play`; run `node cli.js` for all options |
 | Groq, OpenRouter or a public keyless URL | Official standings | Pull request to `models.json` |
 
+To play a model yourself, choose **You** as White or Black in a new match. Add a model's prices to see what a game costs: Test estimates a full game, and live matches show the running total.
+
 A `models.json` entry has `name`, `model`, optional `params`, and either `provider` (`groq`, `openrouter`) or `baseUrl`. API keys only ever go to the provider addresses fixed in `cli.js`.
 
 **Terminal agents:** the command gets the prompt on stdin and must print its answer. It runs in an empty temporary folder, but with your user's permissions, so switch the agent's tools off if it has that option. The bridge listens only on your own machine and needs the token it prints.

@@ -171,6 +171,15 @@ test('HTTP errors become Unavailable with retry-after', async (t) => {
   await assert.rejects(httpPlayer({ baseUrl: await listen(server), model: 'm' }).ask('hi'), (e) => e instanceof Unavailable && e.retryAfter === 7);
 });
 
+test('httpPlayer adds up token use, and the cost when the provider reports it', async (t) => {
+  const reply = { choices: [{ message: { content: 'MOVE: e2e4' } }], usage: { prompt_tokens: 400, completion_tokens: 30, completion_tokens_details: { reasoning_tokens: 20 }, cost: 0.001 } };
+  const server = createServer((_q, res) => res.end(JSON.stringify(reply)));
+  t.after(() => server.close());
+  const p = httpPlayer({ baseUrl: await listen(server), model: 'm' });
+  await p.ask('a'); await p.ask('b');
+  assert.deepEqual(p.used, { calls: 2, input: 800, output: 60, thinking: 40, cost: 0.002 });
+});
+
 test('bridge runs the agent, and refuses a bad token or origin', async (t) => {
   const agent = commandPlayer(`node -e "process.stdin.on('data',d=>console.log('MOVE: '+(/e2e4/.test(d)?'e2e4':'none')))"`);
   const server = bridgeServer({ player: agent, token: 'good', origin: 'https://arena.test' });

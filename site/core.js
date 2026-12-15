@@ -117,6 +117,8 @@ export const randomPlayer = () => ({
 
 /** Any OpenAI-compatible endpoint: Groq, OpenRouter, Ollama, LM Studio, vLLM, the local bridge... */
 export const httpPlayer = ({ baseUrl, model, key, params = {}, timeout = 300_000 }) => ({
+  /** Token use so far, from each reply's usage. `cost` only when the provider reports it, as OpenRouter does. */
+  used: { calls: 0, input: 0, output: 0, thinking: 0, cost: 0 },
   async ask(prompt, { signal } = {}) {
     const signals = [AbortSignal.timeout(timeout), signal].filter(Boolean);
     let res, body;
@@ -136,8 +138,16 @@ export const httpPlayer = ({ baseUrl, model, key, params = {}, timeout = 300_000
       const wait = parseFloat(res.headers.get('retry-after'));
       throw new Unavailable(`HTTP ${res.status}: ${body.slice(0, 300)}`, Number.isFinite(wait) ? wait : null);
     }
-    let choice;
-    try { choice = JSON.parse(body).choices?.[0]; } catch { /* handled below */ }
+    let choice, usage;
+    try { ({ choices: [choice] = [], usage } = JSON.parse(body)); } catch { /* handled below */ }
+    if (usage) {
+      const u = this.used;
+      u.calls++;
+      u.input += usage.prompt_tokens ?? 0;
+      u.output += usage.completion_tokens ?? 0;
+      u.thinking += usage.completion_tokens_details?.reasoning_tokens ?? 0;
+      u.cost += Number(usage.cost) || 0;
+    }
     if (!choice?.message) throw new Unavailable(`Unexpected response: ${body.slice(0, 300)}`);
     return choice.message.content ?? '';
   },

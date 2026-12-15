@@ -203,6 +203,19 @@ nav .cta { margin-left: .5rem; }
 .moments button[aria-current] { background: var(--raised); }
 .arena[data-view=story] :is(.board .badge, .lead, .stat:not(.thinking), .graph, .heat, .share) { display: none; }
 
+/* Playing against a model */
+.board.yours { cursor: pointer; }
+.mark.pick { background: color-mix(in oklch, var(--accent) 55%, transparent); }
+.board .dot { display: grid; place-items: center; }
+.board .dot::after { content: ''; width: 30%; height: 30%; border-radius: 50%; background: oklch(0.3 0.03 250 / .45); }
+.your-move { display: grid; gap: .4rem; margin-top: .75rem; }
+.your-move label { font-weight: 550; }
+.your-move div { display: flex; gap: .5rem; }
+.your-move select { flex: 1; min-width: 0; }
+.prices { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem 1rem; }
+.prices legend, .prices .note { grid-column: 1 / -1; }
+.prices .note { margin: 0; }
+
 /* Pages */
 .page { max-width: 72rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
 .pagehead { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; margin-bottom: 1.25rem; }
