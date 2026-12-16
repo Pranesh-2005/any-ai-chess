@@ -53,6 +53,7 @@ On the site, "AI players" walks through adding a model in three steps and loads 
 - **Play it yourself:** choose **You** as White or Black. The built-in computer needs no key.
 - **Temperature:** set it per side, so a model can play itself at 0 and 1. **Find best temperature** asks the same positions at 0, 0.5 and 1 and scores the answers with Stockfish.
 - **Take over:** continue any finished or stopped game from any move, as yourself or with other players.
+- **Why I played this:** in live matches each model gives a one-line reason in plain words, shown in the Story. On by default, never sent to the other model or published.
 - **Styles and talk:** attacker, defender or trickster, with remarks during the game. Remarks are never sent to the other model or published.
 - **Cost:** the test estimates a full game, and live matches show the running total.
 

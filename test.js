@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Unavailable, buildPrompt, fromPgn, httpPlayer, newGame, outcome, parseMove, parseTalk, randomPlayer, replay, standings, step, toPgn } from './site/core.js';
+import { Unavailable, buildPrompt, fromPgn, httpPlayer, newGame, outcome, parseMove, parseNote, randomPlayer, replay, standings, step, toPgn } from './site/core.js';
 import { Chess } from './site/vendor/chess.js';
 import { formatEval, grade, judge, quiz, review, winPercent } from './site/analysis.js';
 import { describe, explain, sayMove, tellMoment, tellMove, tellWhy } from './site/words.js';
@@ -39,13 +39,26 @@ test('styles and remarks: kept apart from the move and from the other model', as
   assert.match(buildPrompt(c, null, { style: 'attacker', talk: true }), /attacker[\s\S]*SAY: </);
   const reply = 'MOVE: e2e4\n**SAY:** "Your move d7d5 is doomed"';
   assert.equal(parseMove(reply, c), 'e2e4');
-  assert.equal(parseTalk(reply), 'Your move d7d5 is doomed');
-  assert.equal(parseTalk('<think>SAY: secret</think>MOVE: e2e4'), null);
+  assert.equal(parseNote(reply, 'say'), 'Your move d7d5 is doomed');
+  assert.equal(parseNote('<think>SAY: secret</think>MOVE: e2e4', 'say'), null);
   const prompts = [], g = newGame('A', 'B');
   await step(g, { w: { talk: true, ask: async () => reply } });
   await step(g, { b: { ask: async (p) => { prompts.push(p); return 'MOVE: e7e5\nSAY: not asked'; } } });
   assert.deepEqual(g.talk, { 0: 'Your move d7d5 is doomed' });
   assert.doesNotMatch(prompts[0], /doomed/);
+});
+
+test('reasons: asked for only when wanted, kept apart from the move and from the other model', async () => {
+  assert.doesNotMatch(buildPrompt(new Chess(), null), /WHY/);
+  const g = newGame('A', 'B'), prompts = [];
+  const why = (reply) => ({ why: true, ask: async (p) => { prompts.push(p); return reply; } });
+  await step(g, { w: why('MOVE: e2e5\nWHY: It grabs space in the middle of the board for my other pieces to use later on') });
+  assert.equal(g.lastBad, 'MOVE: e2e5'); // the reason must not push out the move
+  await step(g, { w: why('MOVE: e2e4\n**Why:** It stops d7d5') });
+  await step(g, { b: why('MOVE: e7e5') });
+  assert.match(prompts[0], /WHY: </);
+  assert.deepEqual([g.moves, g.why], [['e2e4', 'e7e5'], { 0: 'It stops d7d5' }]);
+  assert.doesNotMatch(prompts[2], /It stops/);
 });
 
 test('temperature test: undecided positions, scored like game moves', () => {

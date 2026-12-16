@@ -49,7 +49,7 @@ export const STYLES = {
   trickster: 'Play as a trickster: set traps and choose surprising moves that are hard to answer.',
 };
 
-export function buildPrompt(chess, lastBad, { style, talk } = {}) {
+export function buildPrompt(chess, lastBad, { style, why, talk } = {}) {
   const side = chess.turn() === 'w' ? 'White' : 'Black';
   const recent = chess.history({ verbose: true }).slice(-10).map((m) => m.lan).join(' ');
   return [
@@ -60,20 +60,21 @@ export function buildPrompt(chess, lastBad, { style, talk } = {}) {
     `Legal moves (UCI): ${legalMoves(chess).join(' ')}`,
     lastBad === null ? '' : `Your previous reply was not a legal move: ${JSON.stringify(lastBad)}`,
     'Do not use any tools. Reply with one move from the legal list, in exactly this form:\nMOVE: <uci>'
+      + (why ? '\nThen add one more line: why you chose it, in plain words for someone who does not play chess, 20 words at most:\nWHY: <reason>' : '')
       + (talk ? '\nThen add one more line: a short, witty, friendly remark to your opponent, 15 words at most:\nSAY: <remark>' : ''),
   ].filter(Boolean).join('\n\n');
 }
 
 const withoutThinking = (reply) => String(reply ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
-const REMARK = /^[\s*_]*say[\s*_]*:(.*)$/gim;
+const NOTES = /^[\s*_]*(say|why)[\s*_]*:(.*)$/gim;
 
-/** The remark after "SAY:", or null. Shown to people, never to the other model. */
-export const parseTalk = (reply) =>
-  [...withoutThinking(reply).matchAll(REMARK)].pop()?.[1].replace(/[\p{C}*_"“”<>]/gu, '').trim().slice(0, 140) || null;
+/** The text after "SAY:" or "WHY:", or null. Shown to people, never to the other model. */
+export const parseNote = (reply, tag) =>
+  [...withoutThinking(reply).matchAll(NOTES)].filter((m) => m[1].toLowerCase() === tag).pop()?.[2].replace(/[\p{C}*_"“”<>]/gu, '').trim().slice(0, 200) || null;
 
 /** Returns a legal UCI move, or null. */
 export function parseMove(reply, chess) {
-  const text = withoutThinking(reply).replace(REMARK, ''); // a remark may name moves too
+  const text = withoutThinking(reply).replace(NOTES, ''); // a note may name moves too
   const tagged = [...text.matchAll(/move\W{1,6}([a-h][1-8][a-h][1-8][qrbn]?)\b/gi)].pop()?.[1];
   const move = (tagged ?? text.match(/\b[a-h][1-8][a-h][1-8][qrbn]?\b/gi)?.pop())?.toLowerCase();
   if (move) return legalMoves(chess).includes(move) ? move : null;
@@ -108,15 +109,17 @@ export async function step(game, players, signal) {
   if (!move) {
     game.illegal[side]++;
     game.strikes++;
-    game.lastBad = String(reply ?? '').trim().slice(-80);
+    game.lastBad = String(reply ?? '').replace(NOTES, '').trim().slice(-80);
     if (game.strikes >= MAX_STRIKES) {
       Object.assign(game, { result: side === 'w' ? '0-1' : '1-0', reason: 'forfeit: illegal moves' });
     }
     return game;
   }
   chess.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
-  const remark = players[side].talk && parseTalk(reply);
-  if (remark) (game.talk ??= {})[game.moves.length] = remark; // by index of the move
+  for (const [key, tag] of [['talk', 'say'], ['why', 'why']]) {
+    const note = players[side][key] && parseNote(reply, tag);
+    if (note) (game[key] ??= {})[game.moves.length] = note; // by index of the move
+  }
   game.moves.push(move);
   game.times.push(game.spent);
   game.spent = 0;

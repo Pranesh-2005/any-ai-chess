@@ -275,10 +275,12 @@ function drawPly() {
   $('auto').disabled = !moves.length;
 }
 
-/** What the player said with the move on the board. */
-function quote() {
-  const { game, ply } = view, said = game.talk?.[ply - 1];
-  return said ? h('p', { className: 'quote' }, h('b', { textContent: `${ply % 2 ? game.white : game.black}: ` }), said) : '';
+/** The player's own reason for the move on the board, and what it said with it. */
+function quotes() {
+  const { game, ply } = view, name = ply % 2 ? game.white : game.black;
+  return [[game.why, `Why ${name} played this: `], [game.talk, `${name} says: `]]
+    .filter(([notes]) => notes?.[ply - 1])
+    .map(([notes, textContent]) => h('p', { className: 'quote' }, h('b', { textContent }), notes[ply - 1]));
 }
 
 const uci = (m) => ({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
@@ -296,7 +298,7 @@ function storyParts() {
     h('img', { src: `vendor/pieces/${move.color}${move.piece.toUpperCase()}.svg`, alt: '' }),
     text(tellMove(move),
       j ? h('p', {}, h('b', { className: `t-${j.label}`, textContent: `${RATINGS[j.label]}. ` }), why) : h('p', { textContent: engineError ? 'The move checker could not load.' : 'Checking this move' }),
-      j && FLAWED.has(j.label) ? h('p', { className: 'hint', textContent: 'The green arrow shows a better move.' }) : '', quote()),
+      j && FLAWED.has(j.label) ? h('p', { className: 'hint', textContent: 'The green arrow shows a better move.' }) : '', ...quotes()),
   ];
 }
 
@@ -875,7 +877,7 @@ function pick(side) {
   const extra = [temp && `temp ${temp}`, style].filter(Boolean).join(', ');
   return {
     name: extra ? `${m.name.slice(0, 57 - extra.length)} (${extra})` : m.name,
-    player: Object.assign(playerFor(m, temp ? { temperature: Number(temp) } : {}), { style, talk: $('talk').checked }),
+    player: Object.assign(playerFor(m, temp ? { temperature: Number(temp) } : {}), { style, why: $('why').checked, talk: $('talk').checked }),
   };
 }
 
@@ -898,7 +900,7 @@ function drawSeats() {
     return m;
   }).filter(Boolean);
   $('temp-note').hidden = !chosen.some((m) => !m.noTemp);
-  $('talk-row').hidden = !chosen.length;
+  $('why-row').hidden = $('talk-row').hidden = !chosen.length;
 
   const m = chosen[0] ?? models[0], ideas = [];
   if (m) {
