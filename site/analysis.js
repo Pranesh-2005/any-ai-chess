@@ -1,6 +1,8 @@
 // Engine analysis: evaluations, per-move accuracy and move quality. Shared by the browser and Node.
 // Formulas follow Lichess (AccuracyPercent.scala, Advice.scala, WinPercent.scala).
 
+import { Chess } from './vendor/chess.js';
+
 const DEPTH = 14;
 const MATE = 100_000; // evaluations are centipawns for White; mate in n is MATE - n
 
@@ -32,7 +34,14 @@ export function createAnalyst({ send, listen }) {
     if (b) finish?.(b[1]);
   });
   send('uci');
+  // The engine scores a repeated position as if play went on, so finished draws are settled here.
+  const drawn = (moves) => {
+    const chess = new Chess();
+    for (const m of moves) chess.move({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
+    return chess.isDraw();
+  };
   const evaluate = (moves) => new Promise((resolve) => {
+    if (drawn(moves)) return resolve({ cp: 0, best: null });
     score = 0;
     finish = (best) => resolve({ cp: (moves.length % 2 ? -score : score) || 0, best: best === '(none)' ? null : best });
     send(`position startpos${moves.length ? ` moves ${moves.join(' ')}` : ''}`);
@@ -54,7 +63,7 @@ export function judge({ moves, evals = [], best = [] }) {
   });
 }
 
-/** Whole-game summary per side, or null until every position is evaluated. */
+/** Whole-game summary per side, or null until every position is evaluated. Moves before `game.from` don't count. */
 export function review(game) {
   const { moves, evals } = game;
   if (!moves.length || evals?.length !== moves.length + 1) return null;
@@ -68,7 +77,7 @@ export function review(game) {
     return clamp(Math.sqrt(mean(part.map((x) => (x - m) ** 2))), 0.5, 12);
   });
   const side = (odd) => {
-    const mine = judged.map((j, i) => ({ ...j, weight: weights[i] })).filter((_, i) => i % 2 === odd);
+    const mine = judged.map((j, i) => ({ ...j, weight: weights[i] })).filter((_, i) => i % 2 === odd && i >= (game.from ?? 0));
     if (!mine.length) return null;
     const weighted = mine.reduce((a, j) => a + j.accuracy * j.weight, 0) / mine.reduce((a, j) => a + j.weight, 0);
     const harmonic = mine.length / mine.reduce((a, j) => a + 1 / Math.max(j.accuracy, 1), 0);
@@ -81,3 +90,14 @@ export function review(game) {
   };
   return { w: side(0), b: side(1) };
 }
+
+/** Evenly spread, still undecided positions from analysed games: the questions of a temperature test. */
+export function quiz(games, count) {
+  const all = games.flatMap(({ moves, evals = [], best = [] }) => moves.flatMap((_, i) =>
+    (i >= 6 && Math.abs(evals[i]) < 300 ? [{ moves: moves.slice(0, i), evals: evals.slice(0, i + 1), best: best.slice(0, i + 1) }] : [])));
+  return Array.from({ length: Math.min(count, all.length) }, (_, k) => all[Math.floor(((k + 0.5) * all.length) / Math.min(count, all.length))]);
+}
+
+/** Accuracy, 0 to 100, of answering a quiz position with `move`, given the evaluation after it. */
+export const grade = (position, move, after) =>
+  judge({ moves: [...position.moves, move], evals: [...position.evals, after], best: position.best }).at(-1).accuracy;

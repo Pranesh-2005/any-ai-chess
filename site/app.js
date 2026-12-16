@@ -1,5 +1,5 @@
-import { Unavailable, buildPrompt, cleanName, httpPlayer, newGame, parseMove, randomPlayer, standings, step, toPgn } from './core.js';
-import { createAnalyst, judge, review, winPercent } from './analysis.js';
+import { Unavailable, buildPrompt, cleanName, httpPlayer, newGame, parseMove, randomPlayer, replay, standings, step, toPgn } from './core.js';
+import { createAnalyst, grade, judge, quiz, review, winPercent } from './analysis.js';
 import { describe, ENDINGS, explain, RATINGS, sayMove, tellMoment, tellMove, tellWhy } from './words.js';
 import { Chess } from './vendor/chess.js';
 
@@ -124,6 +124,7 @@ function go(to, animate = true) {
   drawBoard(animate && Math.abs(view.ply - from) === 1 ? view.ply - from : 0);
   drawPly();
   drawYourTurn(); // the move form shows only on the live position
+  drawTakeOver();
   scrollToMove();
 }
 
@@ -274,6 +275,12 @@ function drawPly() {
   $('auto').disabled = !moves.length;
 }
 
+/** What the player said with the move on the board. */
+function quote() {
+  const { game, ply } = view, said = game.talk?.[ply - 1];
+  return said ? h('p', { className: 'quote' }, h('b', { textContent: `${ply % 2 ? game.white : game.black}: ` }), said) : '';
+}
+
 const uci = (m) => ({ from: m.slice(0, 2), to: m.slice(2, 4), promotion: m[4] });
 /** The engine's move in the position before ply `i + 1`, in full detail. */
 const engineMove = (i) => view.game.best?.[i] && new Chess(view.positions[i].fen).move(uci(view.game.best[i]));
@@ -289,7 +296,7 @@ function storyParts() {
     h('img', { src: `vendor/pieces/${move.color}${move.piece.toUpperCase()}.svg`, alt: '' }),
     text(tellMove(move),
       j ? h('p', {}, h('b', { className: `t-${j.label}`, textContent: `${RATINGS[j.label]}. ` }), why) : h('p', { textContent: engineError ? 'The move checker could not load.' : 'Checking this move' }),
-      j && FLAWED.has(j.label) ? h('p', { className: 'hint', textContent: 'The green arrow shows a better move.' }) : ''),
+      j && FLAWED.has(j.label) ? h('p', { className: 'hint', textContent: 'The green arrow shows a better move.' }) : '', quote()),
   ];
 }
 
@@ -342,7 +349,7 @@ function drawReport() {
   const of = (side, f) => (r?.[side] ? f(r[side]) : '–');
   const counted = (label, title, meaning) => {
     const button = (side) => {
-      const plies = list.flatMap((j, i) => (j.label === label && i % 2 === (side === 'w' ? 0 : 1) ? [i + 1] : []));
+      const plies = list.flatMap((j, i) => (j.label === label && i >= (game.from ?? 0) && i % 2 === (side === 'w' ? 0 : 1) ? [i + 1] : []));
       const b = h('button', { type: 'button', textContent: plies.length, disabled: !plies.length, title: 'Show next on the board', ariaLabel: `${title} by ${side === 'w' ? 'White' : 'Black'}: ${plies.length}. Show next` });
       b.onclick = () => { stopAuto(); go(plies.find((p) => p > view.ply) ?? plies[0], false); };
       return h('td', {}, b);
@@ -350,7 +357,7 @@ function drawReport() {
     return h('tr', {}, button('w'), h('th', { scope: 'row' }, h('span', {}, h('i', { className: `badge ${label}`, textContent: GLYPHS[label] || '✓' }), h('span', {}, title, h('small', { textContent: meaning })))), button('b'));
   };
   const time = (side) => {
-    const mine = (game.times ?? []).filter((_, i) => i % 2 === (side === 'w' ? 0 : 1));
+    const mine = (game.times ?? []).filter((_, i) => i >= (game.from ?? 0) && i % 2 === (side === 'w' ? 0 : 1));
     return mine.length ? seconds(mine.reduce((a, b) => a + b) / mine.length) : '–';
   };
   const accuracy = (s) => percent(s.accuracy);
@@ -387,20 +394,21 @@ function drawSummary() {
         } catch { toast('The browser blocked copying'); }
       };
       links.push(copy);
-    } else if (repo) {
+    } else if (repo && !live.casual) {
       links.push(h('a', { href: `${repo}/issues/new?template=game.yml&pgn=${encodeURIComponent(pgn)}`, target: '_blank', rel: 'noopener', textContent: 'Submit' }));
     }
   } else if (running) {
     text = live.stopped ? 'This game has no result.'
-      : live.error ? (live.error.startsWith('Could not reach') ? `${live.error}. If the server is running, it may be blocking web pages. See Models.` : live.error)
+      : live.error ? live.error
         : game.strikes ? `${toMove} tried an illegal move (${game.strikes} of 3). Asking again.` : running && live.you[game.moves.length % 2 ? 'b' : 'w'] ? 'Live, your move' : `Live, ${toMove} to move`;
   }
   // What a live match has cost, for models with known prices.
-  const bills = running ? [['w', game.white], ['b', game.black]].flatMap(([s, name]) => { const x = spent(live.players[s]); return x === null ? [] : [`${name} ${money(x)}`]; }) : [];
+  const bills = running ? [['w', game.white], ['b', game.black]].flatMap(([s, name]) => { const x = spent(live.players[s]); return x ? [`${name} ${money(x)}`] : []; }) : [];
   $('subline').textContent = bills.length ? `${text}. Spent so far: ${bills.join(', ')}` : text;
   $('share').replaceChildren(...links);
   $('live-actions').hidden = !running || Boolean(game.result) || live.stopped;
   $('live-retry').hidden = !live?.error;
+  drawTakeOver();
 }
 
 function stopAuto() {
@@ -526,37 +534,136 @@ $('filter-model').onchange = $('filter-kind').onchange = drawGames;
 
 /* ---------- Models ---------- */
 
+const link = (text, href) => h('a', { href, target: '_blank', rel: 'noopener', textContent: text });
+const code = (text) => h('code', { textContent: text });
+const bold = (text) => h('b', { textContent: text });
+/* open: lists its models without a key. local: the address can change. fixed: one model, nothing to list. */
 const PRESETS = {
-  OpenRouter: { url: 'https://openrouter.ai/api/v1', model: 'z-ai/glm-5.3:free', help: ['Free models end in ":free". Get a key at ', ['openrouter.ai/keys', 'https://openrouter.ai/keys'], '.'] },
-  Groq: { url: 'https://api.groq.com/openai/v1', model: 'openai/gpt-oss-120b', help: ['Has a free plan. Get a key at ', ['console.groq.com/keys', 'https://console.groq.com/keys'], '.'] },
-  OpenAI: { url: 'https://api.openai.com/v1', help: ['Uses your paid OpenAI account.'] },
-  Ollama: { url: 'http://localhost:11434/v1', model: 'llama3', help: ['Runs on your computer, no key needed. Let this site in by setting this variable, then restart Ollama.'], code: `OLLAMA_ORIGINS=${location.origin}` },
-  'LM Studio': { url: 'http://localhost:1234/v1', help: ['Runs on your computer, no key needed. Turn on CORS in the LM Studio server settings.'] },
-  'Terminal agent': { url: 'http://127.0.0.1:8765/v1', model: 'agent', help: ['For Claude Code, Codex or any command that reads a prompt and prints an answer. Download this project, run the bridge, and paste the API key it prints.'], code: `node cli.js bridge --cmd "claude -p" --origin ${location.origin}` },
-  Other: { url: '', help: ['Any server with an OpenAI-compatible /chat/completions address, such as vLLM.'] },
+  OpenRouter: { about: 'Easiest. One key, hundreds of models, some free.', url: 'https://openrouter.ai/api/v1', open: true, first: ['z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free'],
+    guide: [['Open ', link('openrouter.ai/keys', 'https://openrouter.ai/keys'), ' and sign in.'], ['Create a key and copy it.'], ['Paste it below.']] },
+  Groq: { about: 'Very fast, with a free plan.', url: 'https://api.groq.com/openai/v1', first: ['openai/gpt-oss-120b'],
+    guide: [['Open ', link('console.groq.com/keys', 'https://console.groq.com/keys'), ' and sign in.'], ['Create a key and copy it.'], ['Paste it below.']] },
+  OpenAI: { about: 'GPT models. Paid.', url: 'https://api.openai.com/v1',
+    guide: [['Open ', link('platform.openai.com/api-keys', 'https://platform.openai.com/api-keys'), ' and sign in. The account needs credit.'], ['Create a key and copy it.'], ['Paste it below.']] },
+  Ollama: { about: 'On this computer. Free, no key.', url: 'http://localhost:11434/v1', local: true,
+    guide: [['Install ', link('Ollama', 'https://ollama.com/download'), ', then download a model, for example ', code('ollama pull llama3'), '.'], ['Let this site in: set the environment variable ', code(`OLLAMA_ORIGINS=${location.origin}`), '.'], ['Restart Ollama.']] },
+  'LM Studio': { about: 'On this computer. Free, no key.', url: 'http://localhost:1234/v1', local: true,
+    guide: [['Load a model in ', link('LM Studio', 'https://lmstudio.ai'), '.'], ['Turn on CORS in its server settings.'], ['Start the server.']] },
+  'Terminal agent': { about: 'Claude Code, Codex and others. For developers.', url: 'http://127.0.0.1:8765/v1', local: true, key: true, fixed: true, model: 'agent',
+    guide: [['Download ', repo ? link('this project', repo) : 'this project', '. It needs Node 20.3 or newer.'], ['In its folder, run ', code(`node cli.js bridge --cmd "claude -p" --origin ${location.origin}`)], ['Paste the key it prints.']] },
+  Other: { about: 'Any OpenAI-compatible address, such as vLLM.', url: '', local: true, key: true,
+    guide: [['Enter the server address, up to and including ', code('/v1'), '.'], ['Add a key if the server needs one.']] },
 };
+const TYPE_ID = '\u0000type';
+const fields = $('model-form').elements;
+let preset = 'OpenRouter';
+let listed = []; // { id, name, inPrice, outPrice, noTemp } from the provider
+let listing = 0; // only the latest request may fill the list
 
 function pickPreset(name) {
-  const p = PRESETS[name], f = $('model-form').elements;
-  for (const b of $('presets').children) b.ariaPressed = String(b.textContent === name);
-  f.baseUrl.value = p.url;
-  f.baseUrl.placeholder = 'https://example.com/v1';
-  f.model.value = name === 'Terminal agent' ? p.model : '';
-  f.model.placeholder = p.model ? `For example ${p.model}` : 'The ID your server uses';
-  $('preset-help').replaceChildren(h('p', {}, ...p.help.map((x) => (Array.isArray(x) ? h('a', { href: x[1], target: '_blank', rel: 'noopener', textContent: x[0] }) : x))),
-    ...(p.code ? [h('pre', {}, h('code', { textContent: p.code }))] : []));
+  const p = PRESETS[preset = name];
+  for (const b of $('presets').children) b.ariaPressed = String(b.dataset.name === name);
+  fields.baseUrl.value = p.url;
+  fields.key.value = sessionStorage.getItem(`typed:${name}`) ?? '';
+  fields.model.value = p.model ?? '';
+  fields.name.value = fields.inPrice.value = fields.outPrice.value = '';
+  $('preset-help').replaceChildren(...p.guide.map((line) => h('li', {}, ...line)));
+  $('url-row').hidden = !p.local;
+  $('key-row').hidden = $('key-note').hidden = Boolean(p.local && !p.key);
+  fields.key.required = Boolean(!p.local || p.fixed);
+  $('key-note').textContent = `Sent only to ${p.local ? 'the address above' : name}, and forgotten when you close this tab.`;
+  listing++;
+  showList([]);
+  $('load-row').hidden = Boolean(p.fixed);
+  $('list-note').textContent = '';
+  if (p.open || (!p.local && fields.key.value)) loadList();
+  else if (!p.local) $('list-note').textContent = 'Paste your key and the models appear here.';
 }
-$('presets').append(...Object.keys(PRESETS).map((name) => {
-  const b = h('button', { type: 'button', textContent: name });
-  b.onclick = () => pickPreset(name);
+$('presets').append(...Object.entries(PRESETS).map(([name, p]) => {
+  const b = h('button', { type: 'button', onclick: () => pickPreset(name) }, h('strong', { textContent: name }), h('small', { textContent: p.about }));
+  b.dataset.name = name;
   return b;
 }));
+
+/** Asks the provider which models it has, so nobody has to type an ID. */
+async function loadList() {
+  const mine = ++listing, p = PRESETS[preset], note = $('list-note'), key = $('key-row').hidden ? '' : fields.key.value.trim();
+  if (!fields.baseUrl.value) { note.textContent = 'Enter the address first.'; return; }
+  note.textContent = 'Loading models';
+  try {
+    const res = await fetch(`${fields.baseUrl.value.trim().replace(/\/+$/, '')}/models`, { headers: key && !p.open ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const { data } = await res.json();
+    if (mine !== listing) return;
+    const perMillion = (x) => (x !== undefined && Number(x) >= 0 ? Number((x * 1e6).toFixed(4)) : undefined);
+    showList(data.filter((m) => typeof m.id === 'string' && !m.id.startsWith('~') && (m.architecture?.output_modalities ?? ['text']).join() === 'text'
+      && !/whisper|tts|embed|guard|moderation|image|audio|realtime|transcribe|dall-e|sora|toolcall/i.test(m.id))
+      .map((m) => ({
+        id: m.id, name: cleanName(m.name ?? m.id).replace(/\s*\(free\)$/i, ''), inPrice: perMillion(m.pricing?.prompt), outPrice: perMillion(m.pricing?.completion),
+        noTemp: Boolean(m.supported_parameters && !m.supported_parameters.includes('temperature')),
+      })));
+    note.textContent = listed.length ? '' : 'The server lists no models. Type the ID instead.';
+  } catch (e) {
+    if (mine !== listing) return;
+    showList([]);
+    note.textContent = /^HTTP 40[13]/.test(e.message) ? 'The key was not accepted. Check that you copied all of it.'
+      : p.local ? 'Could not reach the server. Check that it is running and lets this site in, or type the model ID.' : 'The list could not be loaded. Type the model ID instead.';
+  }
+}
+
+function showList(list) {
+  listed = list.sort((a, b) => a.name.localeCompare(b.name));
+  $('list-row').hidden = !list.length;
+  $('id-row').hidden = list.length > 0 || Boolean(PRESETS[preset].fixed);
+  if (!list.length) return;
+  const free = listed.filter((m) => m.inPrice === 0 && m.outPrice === 0), rest = listed.filter((m) => !free.includes(m));
+  const options = (ms) => ms.map((m) => h('option', { value: m.id, textContent: m.inPrice === undefined || free.includes(m) ? m.name : `${m.name} ($${m.inPrice} in, $${m.outPrice} out)` }));
+  $('model-list').replaceChildren(
+    ...(free.length ? [h('optgroup', { label: 'Free' }, ...options(free)), h('optgroup', { label: 'Paid, price per million tokens' }, ...options(rest))] : options(rest)),
+    h('option', { value: TYPE_ID, textContent: 'Another model: type its ID' }));
+  $('model-list').value = PRESETS[preset].first?.find((id) => listed.some((m) => m.id === id)) ?? (free[0] ?? rest[0]).id;
+  $('model-list').onchange();
+}
+$('model-list').onchange = () => {
+  const m = listed.find((x) => x.id === $('model-list').value);
+  $('id-row').hidden = Boolean(m);
+  fields.model.value = m?.id ?? '';
+  fields.inPrice.value = m?.inPrice ?? '';
+  fields.outPrice.value = m?.outPrice ?? '';
+  if (!m) fields.model.focus();
+};
+$('load-models').onclick = loadList;
+fields.key.onchange = () => {
+  sessionStorage.setItem(`typed:${preset}`, fields.key.value.trim());
+  const p = PRESETS[preset];
+  if (fields.key.value && !p.open && !p.fixed && fields.baseUrl.value) loadList();
+};
+
+const refusesTemp = (text) => /^HTTP 400/.test(text) && /temperature/i.test(text);
+/** Remembers that a model has no temperature setting, so the site stops offering it. */
+function learn(m, text) {
+  if (!m || m.noTemp || !refusesTemp(text)) return;
+  m.noTemp = true;
+  drawModels();
+}
+
+/** Turns the usual provider errors into something a person can act on. */
+function friendly(text) {
+  if (refusesTemp(text)) return 'This model only works at its own temperature, so the setting is now hidden for it. Start a new match to play without it.';
+  const status = Number(/^HTTP (\d+)/.exec(text)?.[1]);
+  const plain = {
+    401: 'The API key is missing or wrong. Press Test under AI players to enter it again.', 402: 'The account is out of credit.', 403: 'The provider refused this key or model.',
+    404: 'The provider does not have this model.', 429: 'The rate limit or free limit is used up. Wait a little, then try again.',
+  }[status];
+  if (plain) return `${plain} (${text.slice(0, 120)})`;
+  return text.startsWith('Could not reach') ? `${text}. If the server is running, it may be blocking web pages. See the steps under AI players.` : text;
+}
 
 // Keys live in sessionStorage only: gone when the tab closes.
 const models = JSON.parse(localStorage.getItem('models') ?? '[]');
 const keyOf = (name) => `key:${name}`;
-const playerFor = (m) => Object.assign(httpPlayer({ ...m, key: sessionStorage.getItem(keyOf(m.name)) }), { price: m });
-const money = (x) => (x < 0.01 ? 'under $0.01' : `$${x.toFixed(2)}`);
+const playerFor = (m, params = {}) => Object.assign(httpPlayer({ ...m, params, key: sessionStorage.getItem(keyOf(m.name)) }), { price: m });
+const money = (x) => (x === 0 ? '$0' : x < 0.01 ? 'under $0.01' : `$${x.toFixed(2)}`);
 const priced = (m) => Number.isFinite(m?.inPrice) && Number.isFinite(m?.outPrice);
 /** Dollars spent so far, or null when the price is unknown. */
 function spent(player) {
@@ -571,6 +678,7 @@ function estimate(player) {
   const u = player.used, one = spent(player);
   if (!u.calls) return 'The server did not report token use, so the cost is unknown.';
   const tokens = `This move used ${u.input} tokens in and ${u.output} out.`;
+  if (one === 0) return `${tokens} This model is free.`;
   if (one === null) return `${tokens} Add its prices to see a cost estimate. On your own server, the cost is the time it runs.`;
   // An opening move is the cheapest. Thinking models spent up to about 30 times more on hard positions in our
   // tests, and providers don't always report thinking, so the upper end always shows.
@@ -589,65 +697,242 @@ async function testModel(m, output, button) {
     output.textContent = move ? `Works. It played ${chess.move(move).san} in ${seconds(Date.now() - started)}. ${estimate(player)}`
       : `It answered, but not with a legal move: "${reply.trim().slice(0, 120) || 'empty reply'}"`;
   } catch (e) {
+    if (/^HTTP 401/.test(e.message)) { // swap the buttons for a field to enter the key again
+      m.needsKey = true;
+      sessionStorage.removeItem(keyOf(m.name));
+      drawModels();
+      toast('The provider did not accept the key');
+      return;
+    }
     output.className = 'bad';
-    output.textContent = e.message;
+    output.textContent = friendly(e.message);
   }
   button.disabled = false;
 }
+
+const isAi = (value) => models.some((m) => m.name === value);
 
 function drawModels() {
   localStorage.setItem('models', JSON.stringify(models));
   for (const id of ['pick-w', 'pick-b']) {
     const was = $(id).value;
-    $(id).replaceChildren(h('option', { value: YOU, textContent: 'You' }), h('option', { value: '', textContent: 'Random mover' }), ...models.map((m) => h('option', { value: m.name, textContent: m.name })));
-    $(id).value = models.some((m) => m.name === was) ? was : '';
+    const option = (value, textContent) => h('option', { value, textContent });
+    $(id).replaceChildren(option(YOU, 'You'),
+      ...(models.length ? [h('optgroup', { label: 'Your AI players' }, ...models.map((m) => option(m.name, m.name)))] : []),
+      h('optgroup', { label: 'Built in, no key needed' }, option(EASY, 'Computer (easy)'), option(STRONG, 'Computer (strong)'), option('', 'Random mover')));
+    $(id).value = was;
+    if ($(id).selectedIndex < 0) $(id).value = EASY;
   }
-  $('play-note').replaceChildren(models.length ? 'Runs in this tab and doesn\'t count in the standings. ' : 'Random mover plays any legal move. To see a real model play, ',
-    h('a', { href: '#models', textContent: models.length ? 'Add another model' : 'add one' }), '.');
+  drawSeats();
   $('saved').replaceChildren(...models.map((m, i) => {
-    const output = h('output');
-    const test = h('button', { type: 'button', textContent: 'Test', ariaLabel: `Test ${m.name}` });
-    test.onclick = () => testModel(m, output, test);
-    const del = h('button', { type: 'button', textContent: 'Remove', ariaLabel: `Remove ${m.name}` });
-    del.onclick = () => { models.splice(i, 1); sessionStorage.removeItem(keyOf(m.name)); drawModels(); };
-    return h('li', {}, h('span', {}, m.name, h('small', { textContent: `${m.model} at ${m.baseUrl}${priced(m) ? `, $${m.inPrice} / $${m.outPrice} per million tokens` : ''}` })), test, del, output);
+    const output = h('output'), lab = h('div', { className: 'lab' });
+    const button = (text, onclick, className = '') => h('button', { type: 'button', textContent: text, ariaLabel: `${text}: ${m.name}`, onclick, className });
+    const test = button('Test', () => testModel(m, output, test));
+    test.dataset.test = m.name;
+    const again = h('form', { className: 'again' }, h('label', {}, 'Enter this player\'s API key. Keys are forgotten when the tab closes, or when the provider rejects them.', h('input', { type: 'password', required: true, autocomplete: 'off' })), h('button', { textContent: 'Use key' }));
+    again.onsubmit = (e) => {
+      e.preventDefault();
+      // One key usually covers every model at the same address.
+      for (const o of models) if (o.baseUrl === m.baseUrl && !sessionStorage.getItem(keyOf(o.name))) sessionStorage.setItem(keyOf(o.name), again.querySelector('input').value.trim());
+      drawModels();
+    };
+    const price = !priced(m) ? '' : m.inPrice || m.outPrice ? `, $${m.inPrice} in and $${m.outPrice} out per million tokens` : ', free';
+    const remove = button('Remove', () => { models.splice(i, 1); sessionStorage.removeItem(keyOf(m.name)); drawModels(); });
+    const play = button('Play against it', () => { seat('w', YOU); seat('b', m.name); location.hash = '#play'; }, 'primary');
+    return h('li', {},
+      h('div', {}, h('strong', { textContent: m.name }), h('small', { textContent: `${m.model} at ${m.baseUrl}${price}` })),
+      ...(m.needsKey && !sessionStorage.getItem(keyOf(m.name)) ? [again, h('div', { className: 'actions' }, remove)]
+        : [h('div', { className: 'actions' }, play, test, m.noTemp ? null : button('Find best temperature', () => openLab(m, lab)), remove)]),
+      output, lab);
   }));
-  if (!models.length) $('saved').append(h('li', { textContent: 'None yet. Models you add are kept in this browser.' }));
+  if (!models.length) {
+    $('saved').append(h('li', {}, h('p', { className: 'note', textContent: 'None yet. The ones you add are remembered in this browser.' }),
+      h('div', { className: 'actions' }, h('a', { className: 'cta', href: '#play', textContent: 'Play the built-in computer' }))));
+  }
 }
 
 $('model-form').onsubmit = (e) => {
   e.preventDefault();
   const f = Object.fromEntries(new FormData(e.target));
-  const name = cleanName(f.name);
+  const from = listed.find((m) => m.id === f.model);
+  const name = cleanName(f.name) || cleanName(from?.name.replace(/^[^:]+: /, '') || f.model.trim().split('/').pop());
   if (!name) return;
-  const old = models.findIndex((m) => m.name === name);
+  const old = models.findIndex((m) => m.name === name), key = $('key-row').hidden ? '' : f.key.trim();
   models.splice(old < 0 ? models.length : old, old < 0 ? 0 : 1, {
-    name, baseUrl: f.baseUrl.trim(), model: f.model.trim(),
+    name, baseUrl: f.baseUrl.trim(), model: f.model.trim(), needsKey: Boolean(key), noTemp: Boolean(from?.noTemp || PRESETS[preset].fixed),
     ...(f.inPrice !== '' && f.outPrice !== '' && { inPrice: Number(f.inPrice), outPrice: Number(f.outPrice) }),
   });
-  if (f.key) sessionStorage.setItem(keyOf(name), f.key.trim());
+  if (key) sessionStorage.setItem(keyOf(name), key);
   else sessionStorage.removeItem(keyOf(name));
   drawModels();
-  e.target.elements.name.value = e.target.elements.key.value = '';
-  // New models take White first, then Black, so a match is one click away.
-  const seat = $('pick-w').value ? 'pick-b' : 'pick-w';
-  if (old < 0 && !$(seat).value) $(seat).value = name;
-  toast(`${name} saved`);
+  fields.name.value = '';
+  // New models take Black first, then White, so a match is one click away.
+  if (old < 0) seat(isAi($('pick-b').value) && !isAi($('pick-w').value) ? 'w' : 'b', name);
+  toast(`${name} added`);
+  const test = [...document.querySelectorAll('[data-test]')].find((b) => b.dataset.test === name);
+  test.closest('li').scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  test.click();
 };
+
+/* ---------- Temperature test ---------- */
+
+const LAB_TEMPS = [0, 0.5, 1];
+/** The same positions at each temperature, one request each, scored by Stockfish. */
+function openLab(m, box) {
+  if (box.firstChild) { box.abort?.abort(); box.replaceChildren(); return; }
+  const size = h('select', {}, h('option', { value: 5, textContent: 'Quick: 15 requests' }), h('option', { value: 15, textContent: 'Better: 45 requests' }));
+  const run = h('button', { type: 'button', className: 'primary', textContent: 'Start test' });
+  const status = h('p', { className: 'note', role: 'status' }), chart = h('div', { className: 'bars' });
+  box.append(h('p', { textContent: `${m.name} gets the same chess positions at temperatures ${LAB_TEMPS.join(', ')}. Stockfish scores each answer.` }),
+    h('div', { className: 'actions' }, h('label', {}, 'Size', size), run), chart, status);
+  run.onclick = async () => {
+    if (box.abort) { box.abort.abort(); return; }
+    const { signal } = box.abort = new AbortController();
+    const positions = quiz(games.example, Number(size.value));
+    const players = LAB_TEMPS.map((temperature) => playerFor(m, { temperature }));
+    const scores = LAB_TEMPS.map(() => []), illegal = LAB_TEMPS.map(() => 0);
+    const average = (xs) => (xs.length ? xs.reduce((a, b) => a + b) / xs.length : 0);
+    const draw = () => chart.replaceChildren(...LAB_TEMPS.map((t, i) => {
+      const bar = h('i');
+      bar.style.width = `${average(scores[i])}%`;
+      return h('div', {}, h('span', { textContent: `Temperature ${t}` }), h('span', { className: 'track', ariaHidden: 'true' }, bar),
+        h('b', { textContent: scores[i].length ? percent(average(scores[i])) : '–' }), h('small', { textContent: illegal[i] ? `${illegal[i]} not a legal move` : '' }));
+    }));
+    run.textContent = 'Stop test';
+    size.disabled = true;
+    draw();
+    let problem = '', done = 0;
+    try {
+      if (!positions.length) throw new Error('The test positions could not be loaded. Reload the page.');
+      for (const position of positions) {
+        const chess = replay(position.moves), round = [];
+        for (const player of players) {
+          status.textContent = `Question ${done * LAB_TEMPS.length + round.length + 1} of ${positions.length * LAB_TEMPS.length}`;
+          const move = parseMove(await patientAsk(player, buildPrompt(chess, null), signal), chess);
+          round.push(move ? grade(position, move, (await (engine ??= startEngine()).evaluate([...position.moves, move])).cp) : null);
+          signal.throwIfAborted();
+        }
+        // Counted only when every temperature has answered, so the comparison stays fair.
+        round.forEach((score, i) => { scores[i].push(score ?? 0); illegal[i] += score === null; });
+        done++;
+        draw();
+      }
+    } catch (e) {
+      if (!signal.aborted && refusesTemp(e.message)) { learn(m, e.message); toast('This model has no temperature setting'); return; } // its card was redrawn without this test
+      problem = signal.aborted ? 'Stopped.' : friendly(e.message);
+    }
+    const means = scores.map(average), top = means.indexOf(Math.max(...means)), gap = means[top] - Math.max(...means.filter((_, i) => i !== top));
+    const bills = players.map(spent).filter((x) => x !== null);
+    status.textContent = [
+      problem,
+      done ? `${gap < 5 ? 'No clear difference' : `Temperature ${LAB_TEMPS[top]} did best`} over ${done} ${done === 1 ? 'position' : 'positions'}. An illegal move scores 0%. A small test like this is a hint, not proof.` : '',
+      bills.length ? `Cost: ${money(bills.reduce((a, b) => a + b))}.` : '',
+    ].filter(Boolean).join(' ');
+    run.textContent = 'Test again';
+    size.disabled = false;
+    box.abort = null;
+  };
+}
+
+/** Waits out short rate limits, which free plans hit quickly. */
+async function patientAsk(player, prompt, signal) {
+  for (let tries = 0; ; tries++) {
+    try { return await player.ask(prompt, { signal }); } catch (e) {
+      const wait = e.retryAfter ?? 15;
+      if (tries >= 2 || wait > 60 || !/^HTTP 429/.test(e.message)) throw e;
+      await new Promise((resolve) => { setTimeout(resolve, wait * 1000); signal.addEventListener('abort', resolve); });
+      signal.throwIfAborted();
+    }
+  }
+}
 
 /* ---------- Live match ---------- */
 
 let live = null; // { game, players, abort, error, stopped, since }
 
-function pick(id) {
-  if ($(id).value === YOU) return { name: 'You', player: youPlayer(), you: true };
-  const m = models.find((x) => x.name === $(id).value);
-  return m ? { name: m.name, player: playerFor(m) } : { name: 'Random mover', player: randomPlayer() };
+const YOU = '\u0000you', EASY = '\u0000easy', STRONG = '\u0000strong'; // values no model name can have
+let fork = null; // a position to continue from: { moves, evals, best }
+
+/** Stockfish as an opponent. ponytail: "easy" is strong play mixed with random moves; use UCI_Elo if people want real levels. */
+const enginePlayer = (slips) => ({
+  ask: async (prompt, { chess, signal }) => {
+    if (Math.random() < slips) return randomPlayer().ask(prompt, { chess });
+    const { best } = await (engine ??= startEngine()).evaluate(chess.history({ verbose: true }).map((m) => m.lan));
+    signal?.throwIfAborted();
+    return best;
+  },
+});
+
+/** casual: not a match between models, so it can't be submitted. */
+function pick(side) {
+  const value = $(`pick-${side}`).value, m = models.find((x) => x.name === value);
+  if (value === YOU) return { name: 'You', player: youPlayer(), you: true, casual: true };
+  if (value === EASY) return { name: 'Computer (easy)', player: enginePlayer(0.4), casual: true };
+  if (value === STRONG) return { name: 'Computer (strong)', player: enginePlayer(0), casual: true };
+  if (!m) return { name: 'Random mover', player: randomPlayer() };
+  const temp = m.noTemp ? '' : $(`temp-${side}`).value, style = $(`style-${side}`).value;
+  // The settings are part of the name, so results say what was tested.
+  const extra = [temp && `temp ${temp}`, style].filter(Boolean).join(', ');
+  return {
+    name: extra ? `${m.name.slice(0, 57 - extra.length)} (${extra})` : m.name,
+    player: Object.assign(playerFor(m, temp ? { temperature: Number(temp) } : {}), { style, talk: $('talk').checked }),
+  };
 }
+
+for (const s of ['w', 'b']) {
+  $(`temp-${s}`).append(...[['', 'Default'], ['0', '0, steady'], ['0.3', '0.3'], ['0.7', '0.7'], ['1', '1, varied'], ['1.5', '1.5, wild']].map(([value, textContent]) => h('option', { value, textContent })));
+}
+function seat(side, value, temp = '', style = '') {
+  $(`pick-${side}`).value = value;
+  $(`temp-${side}`).value = temp;
+  $(`style-${side}`).value = style;
+  drawSeats();
+}
+
+/** The match form: only the settings that apply to the chosen players, and ideas for a first match. */
+function drawSeats() {
+  const chosen = ['b', 'w'].map((s) => {
+    const m = models.find((x) => x.name === $(`pick-${s}`).value);
+    $(`tune-${s}`).hidden = !m;
+    if (m) $(`temp-${s}`).parentElement.hidden = Boolean(m.noTemp);
+    return m;
+  }).filter(Boolean);
+  $('temp-note').hidden = !chosen.some((m) => !m.noTemp);
+  $('talk-row').hidden = !chosen.length;
+
+  const m = chosen[0] ?? models[0], ideas = [];
+  if (m) {
+    ideas.push([`You vs ${m.name}`, () => { seat('w', YOU); seat('b', m.name); }]);
+    if (!m.noTemp) ideas.push(['Steady vs varied', () => { seat('w', m.name, '0'); seat('b', m.name, '1'); }]);
+    ideas.push(['Attacker vs defender', () => { seat('w', m.name, '', 'attacker'); seat('b', m.name, '', 'defender'); }]);
+  }
+  $('ideas').hidden = !ideas.length;
+  $('ideas').replaceChildren(...ideas.map(([textContent, act]) => h('button', { type: 'button', textContent, onclick: () => { act(); preview(); } })));
+
+  $('play-title').textContent = fork ? `Take over after move ${Math.ceil(fork.moves.length / 2)}` : 'New match';
+  $('play-note').replaceChildren(fork ? 'The game continues from the position on the board. ' : 'Choose who plays, then start. ',
+    fork ? h('a', { href: '#play', textContent: 'Start from the beginning instead' }) : h('a', { href: '#models', textContent: models.length ? 'Add another AI player' : 'Add a free AI player' }));
+}
+
+/* "Take over": continue any finished or stopped game from the move on the board. */
+function drawTakeOver() {
+  const { game, ply } = view;
+  $('take-over').hidden = !ply || isLive() || Boolean(game.result && ply === game.moves.length);
+}
+$('take-over').onclick = () => {
+  const { game, ply } = view;
+  stopAuto();
+  fork = { moves: game.moves.slice(0, ply), evals: (game.evals ?? []).slice(0, ply + 1), best: (game.best ?? []).slice(0, ply + 1) };
+  const [me, foe] = ply % 2 ? ['b', 'w'] : ['w', 'b'];
+  if ($(`pick-${foe}`).value === YOU) seat(foe, models[0]?.name ?? EASY);
+  seat(me, YOU);
+};
+/** A new game, from the start or from the position being taken over. */
+const setUp = (white, black) => Object.assign(newGame(white, black),
+  fork && { moves: [...fork.moves], evals: [...fork.evals], best: [...fork.best], times: fork.moves.map(() => undefined), from: fork.moves.length });
 
 /* ---------- Playing yourself ---------- */
 
-const YOU = '\u0000you'; // a value no model name can have
 let yourTurn = null; // { chess, resolve, selected } while the game waits for you
 
 /** A player whose moves come from the board or the move list. */
@@ -699,7 +984,8 @@ async function playLive(match) {
     } catch (e) {
       if (match.stopped) return;
       if (!(e instanceof Unavailable)) console.error(e);
-      match.error = e.message;
+      learn(players[game.moves.length % 2 ? 'b' : 'w'].price, e.message);
+      match.error = friendly(e.message);
     }
     if (match !== live) return;
     if (view.game === game) {
@@ -724,23 +1010,32 @@ function stopLive() {
 $('live-form').onsubmit = (e) => {
   e.preventDefault();
   stopLive();
-  const w = pick('pick-w'), b = pick('pick-b');
+  const w = pick('w'), b = pick('b');
   live = {
-    game: newGame(w.name, b.name === w.name ? `${b.name.slice(0, 56)} (2)` : b.name),
-    players: { w: w.player, b: b.player }, you: { w: w.you, b: b.you }, abort: new AbortController(), error: null, stopped: false, since: Date.now(),
+    game: setUp(w.name, b.name === w.name ? `${b.name.slice(0, 56)} (2)` : b.name),
+    players: { w: w.player, b: b.player }, you: { w: w.you, b: b.you }, casual: Boolean(fork || w.casual || b.casual), abort: new AbortController(), error: null, stopped: false, since: Date.now(),
   };
   view.flipped = Boolean(b.you && !w.you); // your pieces at the bottom
   playLive(live);
   if (location.hash === '#watch/live') route();
   else location.hash = '#watch/live';
 };
-$('swap').onclick = () => { [$('pick-w').value, $('pick-b').value] = [$('pick-b').value, $('pick-w').value]; preview(); };
+$('swap').onclick = () => {
+  const [w, b] = ['w', 'b'].map((s) => ['pick', 'temp', 'style'].map((k) => $(`${k}-${s}`).value));
+  seat('w', ...b);
+  seat('b', ...w);
+  preview();
+};
 $('live-retry').onclick = () => { live.error = null; drawSummary(); playLive(live); };
 $('live-stop').onclick = () => { stopLive(); drawSummary(); drawPlayers(); };
 
 /** Empty board with the chosen names, shown while setting up a match. */
-const preview = () => show(newGame($('pick-w').selectedOptions[0].text, $('pick-b').selectedOptions[0].text), '');
-$('pick-w').onchange = $('pick-b').onchange = preview;
+const preview = () => {
+  drawSeats();
+  view.flipped = $('pick-b').value === YOU && $('pick-w').value !== YOU;
+  show(setUp(pick('w').name, pick('b').name), '');
+};
+for (const k of ['pick', 'temp', 'style']) $(`${k}-w`).onchange = $(`${k}-b`).onchange = preview;
 
 /* ---------- Pages ---------- */
 
@@ -755,7 +1050,10 @@ function route() {
 
   stopAuto();
   if (name === 'games') drawGames();
-  if (name === 'play') preview();
+  if (name === 'play') {
+    if (id !== 'here') fork = null;
+    preview();
+  }
   if (name !== 'watch') return;
   const all = allGames();
   const found = all.find(({ game }) => game.id === id);
@@ -777,11 +1075,11 @@ addEventListener('hashchange', () => {
 });
 
 if (repo) Object.assign($('submit-link'), { hidden: false, href: `${repo}/issues/new?template=game.yml` });
-pickPreset('OpenRouter');
 drawModels();
 // Start with the visitor's own models when they have some.
-$('pick-w').value = models[0]?.name ?? '';
-$('pick-b').value = models[1]?.name ?? '';
+seat('w', models[1] ? models[0].name : YOU);
+seat('b', (models[1] ?? models[0])?.name ?? EASY);
+pickPreset('OpenRouter');
 await Promise.all(pieceImages.map((i) => i.decode().catch(() => {})));
 await Promise.all([['official', 'games'], ['community', 'community'], ['example', 'examples']].map(async ([key, name]) => {
   try {

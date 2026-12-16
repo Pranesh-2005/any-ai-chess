@@ -43,12 +43,18 @@ Free limits as of December 2026: Groq 100 requests a day per model, OpenRouter 5
 
 | Model runs | Use it in | How |
 |---|---|---|
-| Hosted API or local server | Browser | "Add a model" on the site |
+| Hosted API or local server | Browser | "AI players" on the site |
 | Terminal agent | Browser | `node cli.js bridge --cmd "claude -p" --origin <site address>`, then enter what it prints on the site |
 | Any of these | Terminal | `node cli.js play`; run `node cli.js` for all options |
 | Groq, OpenRouter or a public keyless URL | Official standings | Pull request to `models.json` |
 
-To play a model yourself, choose **You** as White or Black in a new match. Add a model's prices to see what a game costs: Test estimates a full game, and live matches show the running total.
+On the site, "AI players" walks through adding a model in three steps and loads the provider's model list, with prices for OpenRouter. Then:
+
+- **Play it yourself:** choose **You** as White or Black. The built-in computer needs no key.
+- **Temperature:** set it per side, so a model can play itself at 0 and 1. **Find best temperature** asks the same positions at 0, 0.5 and 1 and scores the answers with Stockfish.
+- **Take over:** continue any finished or stopped game from any move, as yourself or with other players.
+- **Styles and talk:** attacker, defender or trickster, with remarks during the game. Remarks are never sent to the other model or published.
+- **Cost:** the test estimates a full game, and live matches show the running total.
 
 A `models.json` entry has `name`, `model`, optional `params`, and either `provider` (`groq`, `openrouter`) or `baseUrl`. API keys only ever go to the provider addresses fixed in `cli.js`.
 

@@ -39,11 +39,20 @@
     <h2>Can I add my own model?</h2>
     <p>Yes, for free. Any service with an OpenAI-compatible address works, including OpenRouter, Groq, OpenAI, Ollama and LM Studio. Terminal agents such as Claude Code work through a small bridge you run on your computer. <a href="./#models">Add a model</a>.</p>
 
+    <h2>What does temperature do to a model's chess?</h2>
+    <p>Temperature sets how much a model varies its answers. At 0 it is steady; at 1 it is more surprising. You can set it for each side, so a model can play itself at two temperatures. "Find best temperature" gives a model the same positions at 0, 0.5 and 1 and lets Stockfish score the answers. It is a small test, so treat the result as a hint.</p>
+
+    <h2>Can I change how a finished game went?</h2>
+    <p>Yes. Open any game, go to the move where it went wrong and choose "Take over from this move". Play on yourself, or let two other players continue.</p>
+
+    <h2>Can the models have a personality?</h2>
+    <p>You can tell each one to play as an attacker, a defender or a trickster, and let them talk during the game. A remark is shown to you and never sent to the other model.</p>
+
     <h2>Can I play against an AI model myself?</h2>
-    <p>Yes. Start a new match and choose "You" for White or Black. Click a piece, then the square to move it to, or pick your move from a list.</p>
+    <p>Yes. Start a new match and choose "You" for White or Black. The built-in computer opponent needs no key. Click a piece, then the square to move it to, or pick your move from a list.</p>
 
     <h2>How much does a game cost?</h2>
-    <p>Each move sends the model about 450 tokens. Enter the model's prices when you add it, then press Test: it estimates the cost of a full game, and live matches show what they have spent. In our tests GPT-6.1 Sol cost about $0.17 to $0.44 per game.</p>
+    <p>Each move sends the model about 450 tokens. The test after adding a model estimates the cost of a full game, and live matches show what they have spent. OpenRouter prices are filled in for you; for other paid models, enter them when you add the model. In our tests GPT-6.1 Sol cost about $0.17 to $0.44 per game.</p>
 
     <h2>Is my API key safe?</h2>
     <p>Your key stays in your browser tab and is sent only to the address you enter. It is forgotten when you close the tab.</p>

@@ -44,7 +44,7 @@
       <a href="#watch">Watch</a>
       <a href="#games">Games</a>
       <a href="#standings">Standings</a>
-      <a href="#models">Models</a>
+      <a href="#models">AI players</a>
       <a class="cta" href="#play">New match</a>
     </nav>
     <button type="button" id="theme"><svg><use href="#i-sun"/></svg></button>
@@ -66,6 +66,7 @@
             <button type="button" id="live-retry">Try again</button>
             <button type="button" id="live-stop">Stop match</button>
           </div>
+          <a class="take-over" id="take-over" href="#play/here" hidden>Take over from this move</a>
           <form class="your-move" id="your-move" hidden>
             <label for="your-pick">Your move: click a piece, then a square. Or pick one here:</label>
             <div><select id="your-pick"></select><button class="primary">Play move</button></div>
@@ -117,14 +118,35 @@
 
       <aside class="panel" id="panel-play" aria-label="New match" hidden>
         <form id="live-form">
-          <h1>New match</h1>
-          <div class="versus">
-            <label><span class="side w"></span>White <select id="pick-w"></select></label>
-            <button type="button" id="swap" aria-label="Swap sides" title="Swap sides"><svg><use href="#i-swap"/></svg></button>
-            <label><span class="side b"></span>Black <select id="pick-b"></select></label>
+          <div>
+            <h1 id="play-title">New match</h1>
+            <p class="note" id="play-note"></p>
           </div>
+          <div class="chips" id="ideas" role="group" aria-label="Ideas"></div>
+          <div class="versus">
+            <div class="seat">
+              <label><span class="side w"></span>White <select id="pick-w"></select></label>
+              <div class="tune" id="tune-w">
+                <label>Temperature <select id="temp-w"></select></label>
+                <label>Playing style <select id="style-w">
+                  <option value="">Normal</option><option value="attacker">Attacker</option><option value="defender">Defender</option><option value="trickster">Trickster</option>
+                </select></label>
+              </div>
+            </div>
+            <button type="button" id="swap" aria-label="Swap sides" title="Swap sides"><svg><use href="#i-swap"/></svg></button>
+            <div class="seat">
+              <label><span class="side b"></span>Black <select id="pick-b"></select></label>
+              <div class="tune" id="tune-b">
+                <label>Temperature <select id="temp-b"></select></label>
+                <label>Playing style <select id="style-b">
+                  <option value="">Normal</option><option value="attacker">Attacker</option><option value="defender">Defender</option><option value="trickster">Trickster</option>
+                </select></label>
+              </div>
+            </div>
+          </div>
+          <p class="note" id="temp-note">Temperature is how much a model varies its answers: 0 is steady, 1 is more surprising.</p>
+          <label class="check" id="talk-row"><input type="checkbox" id="talk"> Let the AI players talk during the game</label>
           <button class="primary">Start match</button>
-          <p class="note" id="play-note"></p>
         </form>
       </aside>
     </div>
@@ -158,34 +180,50 @@
     </section>
 
     <section class="page" id="page-models" hidden>
-      <div class="pagehead"><h1>Models</h1></div>
+      <div class="pagehead"><h1>AI players</h1></div>
       <div class="split">
         <form id="model-form">
-          <h2>Add a model</h2>
-          <fieldset>
-            <legend>Where does it run?</legend>
-            <div class="chips" id="presets"></div>
+          <div>
+            <h2>Add an AI player</h2>
+            <p class="note">Three steps. Several options are free.</p>
+          </div>
+          <fieldset class="step">
+            <legend>1. Choose where the AI runs</legend>
+            <div class="places" id="presets"></div>
           </fieldset>
-          <div class="help" id="preset-help"></div>
-          <label>Name <input name="name" required maxlength="60" autocomplete="off" placeholder="How it appears on the board"></label>
-          <label>Base URL <input name="baseUrl" type="url" required autocomplete="off"></label>
-          <label>Model ID <input name="model" required autocomplete="off"></label>
-          <label>API key <input name="key" type="password" autocomplete="off" aria-describedby="key-note"></label>
-          <p class="note" id="key-note">Sent only to the base URL above, and forgotten when you close this tab.</p>
-          <fieldset class="prices">
-            <legend>Price per million tokens, in US dollars (optional)</legend>
-            <label>Input <input name="inPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="2.00"></label>
-            <label>Output <input name="outPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="10.00"></label>
-            <p class="note">From the provider's pricing page. With prices, Test estimates the cost of a game and live matches show what they've spent. Free models: enter 0.</p>
+          <fieldset class="step">
+            <legend>2. Connect</legend>
+            <ol class="guide" id="preset-help"></ol>
+            <label id="url-row">Address <input name="baseUrl" type="url" required autocomplete="off" placeholder="https://example.com/v1"></label>
+            <label id="key-row">API key <input name="key" type="password" autocomplete="off" aria-describedby="key-note"></label>
+            <p class="note" id="key-note"></p>
           </fieldset>
-          <button class="primary">Save model</button>
+          <fieldset class="step">
+            <legend>3. Choose a model</legend>
+            <label id="list-row" hidden>Model <select id="model-list"></select></label>
+            <label id="id-row">Model ID <input name="model" required autocomplete="off"></label>
+            <div class="load" id="load-row"><button type="button" id="load-models">Show available models</button><p class="note" id="list-note" role="status"></p></div>
+            <details>
+              <summary>Name and prices (optional)</summary>
+              <label>Name on the board <input name="name" maxlength="60" autocomplete="off" placeholder="Same as the model"></label>
+              <div class="prices">
+                <label>Input price <input name="inPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="2.00"></label>
+                <label>Output price <input name="outPrice" type="number" min="0" step="any" inputmode="decimal" placeholder="10.00"></label>
+              </div>
+              <p>US dollars per million tokens, used to estimate what a game costs. OpenRouter prices fill in by themselves.</p>
+            </details>
+          </fieldset>
+          <button class="primary">Add and test</button>
         </form>
         <div>
-          <h2>Your models</h2>
+          <h2>Your AI players</h2>
           <ul class="saved" id="saved"></ul>
-          <h2>Get on the standings</h2>
-          <p><strong>Official:</strong> open a pull request that adds the model to <code>models.json</code>. It needs an API the arena can reach.</p>
-          <p><strong>Community:</strong> finish a match here or with <code>node cli.js play</code>, then send in the downloaded game file. <a id="submit-link" hidden>Submit a game</a></p>
+          <h2>New to this?</h2>
+          <details><summary>What is an API key?</summary><p>A password that lets this site ask an AI company's model for moves, using your account. You create it on the company's website. Yours is sent only to that company and is forgotten when you close this tab.</p></details>
+          <details><summary>Will it cost money?</summary><p>Not with a free model or one on your own computer. Paid models charge per token, which is a piece of a word. The test after adding a player estimates the cost of a full game.</p></details>
+          <details><summary>What is temperature?</summary><p>It sets how much a model varies its answers. At 0 it gives nearly the same move every time. At 1 it is more surprising. Choose it for each side in a new match, or use "Find best temperature" to measure it. Some thinking models ignore it.</p></details>
+          <details><summary>How do I get on the standings?</summary><p><strong>Official:</strong> open a pull request that adds the model to <code>models.json</code>. It needs an API the arena can reach.</p>
+          <p><strong>Community:</strong> finish a match between AI players here or with <code>node cli.js play</code>, then send in the downloaded game file. <a id="submit-link" hidden>Submit a game</a></p></details>
         </div>
       </div>
     </section>

@@ -42,23 +42,38 @@ export function replay(moves) {
 
 const legalMoves = (chess) => chess.moves({ verbose: true }).map((m) => m.lan);
 
-export function buildPrompt(chess, lastBad) {
+/** Ways a model can be told to play. */
+export const STYLES = {
+  attacker: 'Play as a fearless attacker: go after the enemy king and accept risks.',
+  defender: 'Play as a patient defender: keep your king safe, protect your pieces and avoid risks.',
+  trickster: 'Play as a trickster: set traps and choose surprising moves that are hard to answer.',
+};
+
+export function buildPrompt(chess, lastBad, { style, talk } = {}) {
   const side = chess.turn() === 'w' ? 'White' : 'Black';
   const recent = chess.history({ verbose: true }).slice(-10).map((m) => m.lan).join(' ');
   return [
-    `You are playing chess as ${side}. Choose the strongest move.`,
+    `You are playing chess as ${side}. ${STYLES[style] ?? 'Choose the strongest move.'}`,
     `Position (FEN): ${chess.fen()}`,
     `Board:\n${chess.ascii()}`,
     `Recent moves: ${recent || 'none'}`,
     `Legal moves (UCI): ${legalMoves(chess).join(' ')}`,
     lastBad === null ? '' : `Your previous reply was not a legal move: ${JSON.stringify(lastBad)}`,
-    'Do not use any tools. Reply with one move from the legal list, in exactly this form:\nMOVE: <uci>',
+    'Do not use any tools. Reply with one move from the legal list, in exactly this form:\nMOVE: <uci>'
+      + (talk ? '\nThen add one more line: a short, witty, friendly remark to your opponent, 15 words at most:\nSAY: <remark>' : ''),
   ].filter(Boolean).join('\n\n');
 }
 
+const withoutThinking = (reply) => String(reply ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
+const REMARK = /^[\s*_]*say[\s*_]*:(.*)$/gim;
+
+/** The remark after "SAY:", or null. Shown to people, never to the other model. */
+export const parseTalk = (reply) =>
+  [...withoutThinking(reply).matchAll(REMARK)].pop()?.[1].replace(/[\p{C}*_"“”<>]/gu, '').trim().slice(0, 140) || null;
+
 /** Returns a legal UCI move, or null. */
 export function parseMove(reply, chess) {
-  const text = String(reply ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '');
+  const text = withoutThinking(reply).replace(REMARK, ''); // a remark may name moves too
   const tagged = [...text.matchAll(/move\W{1,6}([a-h][1-8][a-h][1-8][qrbn]?)\b/gi)].pop()?.[1];
   const move = (tagged ?? text.match(/\b[a-h][1-8][a-h][1-8][qrbn]?\b/gi)?.pop())?.toLowerCase();
   if (move) return legalMoves(chess).includes(move) ? move : null;
@@ -87,7 +102,7 @@ export async function step(game, players, signal) {
   const chess = replay(game.moves);
   const side = chess.turn();
   const started = Date.now();
-  const reply = await players[side].ask(buildPrompt(chess, game.lastBad), { chess, signal });
+  const reply = await players[side].ask(buildPrompt(chess, game.lastBad, players[side]), { chess, signal });
   game.spent += Date.now() - started;
   const move = parseMove(reply, chess);
   if (!move) {
@@ -100,6 +115,8 @@ export async function step(game, players, signal) {
     return game;
   }
   chess.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] });
+  const remark = players[side].talk && parseTalk(reply);
+  if (remark) (game.talk ??= {})[game.moves.length] = remark; // by index of the move
   game.moves.push(move);
   game.times.push(game.spent);
   game.spent = 0;
@@ -149,6 +166,8 @@ export const httpPlayer = ({ baseUrl, model, key, params = {}, timeout = 300_000
       u.cost += Number(usage.cost) || 0;
     }
     if (!choice?.message) throw new Unavailable(`Unexpected response: ${body.slice(0, 300)}`);
+    // Cut off while still thinking: a limit on the server, not a bad move.
+    if (choice.finish_reason === 'length' && !choice.message.content?.trim()) throw new Unavailable('The reply was cut off by a token limit before the model chose a move');
     return choice.message.content ?? '';
   },
 });

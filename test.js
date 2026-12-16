@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Unavailable, buildPrompt, fromPgn, httpPlayer, newGame, outcome, parseMove, randomPlayer, replay, standings, step, toPgn } from './site/core.js';
+import { Unavailable, buildPrompt, fromPgn, httpPlayer, newGame, outcome, parseMove, parseTalk, randomPlayer, replay, standings, step, toPgn } from './site/core.js';
 import { Chess } from './site/vendor/chess.js';
-import { formatEval, judge, review, winPercent } from './site/analysis.js';
+import { formatEval, grade, judge, quiz, review, winPercent } from './site/analysis.js';
 import { describe, explain, sayMove, tellMoment, tellMove, tellWhy } from './site/words.js';
 import { build, gamePage } from './build.js';
 import { analyse, bridgeServer, commandPlayer, nextPairing, run, submission } from './cli.js';
@@ -31,6 +31,39 @@ test('checkmate, and prompt contents', async () => {
   const g = await mate();
   assert.deepEqual([g.result, g.reason, g.moves], ['0-1', 'checkmate', MATE]);
   assert.match(buildPrompt(new Chess(), 'e2e5'), /e2e4[\s\S]*not a legal move: "e2e5"/);
+});
+
+test('styles and remarks: kept apart from the move and from the other model', async () => {
+  const c = new Chess();
+  assert.doesNotMatch(buildPrompt(c, null), /SAY|attacker/);
+  assert.match(buildPrompt(c, null, { style: 'attacker', talk: true }), /attacker[\s\S]*SAY: </);
+  const reply = 'MOVE: e2e4\n**SAY:** "Your move d7d5 is doomed"';
+  assert.equal(parseMove(reply, c), 'e2e4');
+  assert.equal(parseTalk(reply), 'Your move d7d5 is doomed');
+  assert.equal(parseTalk('<think>SAY: secret</think>MOVE: e2e4'), null);
+  const prompts = [], g = newGame('A', 'B');
+  await step(g, { w: { talk: true, ask: async () => reply } });
+  await step(g, { b: { ask: async (p) => { prompts.push(p); return 'MOVE: e7e5\nSAY: not asked'; } } });
+  assert.deepEqual(g.talk, { 0: 'Your move d7d5 is doomed' });
+  assert.doesNotMatch(prompts[0], /doomed/);
+});
+
+test('temperature test: undecided positions, scored like game moves', () => {
+  const examples = JSON.parse(readFileSync(new URL('site/data/examples.json', import.meta.url)));
+  const positions = quiz(examples, 15);
+  assert.equal(new Set(positions.map((p) => p.moves.join())).size, 15);
+  for (const p of positions) {
+    assert.ok(Math.abs(p.evals.at(-1)) < 300 && p.evals.length === p.moves.length + 1);
+    assert.equal(grade(p, p.best.at(-1), p.evals.at(-1)), 100);
+    const lost = p.moves.length % 2 ? 900 : -900;
+    assert.ok(grade(p, 'a1a1', lost) < 50);
+  }
+  assert.deepEqual(quiz([], 5), []);
+});
+
+test('a taken-over game only counts moves made after it', () => {
+  const g = { moves: ['a2a3', 'e7e5', 'b2b3'], evals: [0, -500, -500, -500], best: ['e2e4', 'e7e5', 'd2d4', null], from: 2 };
+  assert.deepEqual([review(g).w.blunder, review(g).w.good, review(g).b], [0, 1, null]);
 });
 
 test('three illegal replies forfeit; a legal move clears strikes', async () => {
@@ -93,6 +126,15 @@ test('Stockfish finds the mate and blames the losing move', async () => {
   assert.deepEqual([best[3], formatEval(evals[3]), formatEval(evals[4]), best[4]], ['d8h4', '-M1', '#', null]);
   assert.ok(evals[4] < 0);
   assert.deepEqual(judge({ moves: MATE, evals, best }).slice(2).map((x) => x.label), ['blunder', 'best']);
+});
+
+test('a draw by repetition is even, so the move that saves the game is not a blunder', async () => {
+  // White has given up the queen, then both sides shuffle until the position has come up three times.
+  const moves = ['e2e4', 'e7e5', 'd1h5', 'g8f6', 'h5f7', 'e8f7', ...Array(2).fill(['g1f3', 'b8c6', 'f3g1', 'c6b8']).flat()];
+  assert.equal(outcome(replay(moves), moves.length).reason, 'threefold repetition');
+  const { evals, best } = await analyse(moves);
+  assert.deepEqual([evals.at(-1), best.at(-1)], [0, null]);
+  assert.ok(evals[6] < -300);
 });
 
 test('moves and reasons in plain English', () => {
@@ -169,6 +211,12 @@ test('HTTP errors become Unavailable with retry-after', async (t) => {
   const server = createServer((_q, res) => res.writeHead(429, { 'retry-after': '7' }).end('slow down'));
   t.after(() => server.close());
   await assert.rejects(httpPlayer({ baseUrl: await listen(server), model: 'm' }).ask('hi'), (e) => e instanceof Unavailable && e.retryAfter === 7);
+});
+
+test('a reply cut off by a token limit is Unavailable, not an illegal move', async (t) => {
+  const server = createServer((_q, res) => res.end(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '' } }] })));
+  t.after(() => server.close());
+  await assert.rejects(httpPlayer({ baseUrl: await listen(server), model: 'm' }).ask('hi'), Unavailable);
 });
 
 test('httpPlayer adds up token use, and the cost when the provider reports it', async (t) => {
